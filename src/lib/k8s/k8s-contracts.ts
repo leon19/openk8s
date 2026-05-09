@@ -1,0 +1,121 @@
+export type PaneId = "clusters" | "resources" | "inspector";
+
+export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs";
+
+export type InspectorTab = "summary" | "yaml" | "events";
+
+export type LoadStatus = "idle" | "loading" | "ready" | "error";
+
+export type PortForwardStatus = "starting" | "ready";
+
+export interface ClusterContext {
+  name: string;
+  isCurrent: boolean;
+}
+
+export interface NamespaceItem {
+  name: string;
+}
+
+export interface ResourceKind {
+  name: string;
+  namespaced: boolean;
+  group?: string | undefined;
+  shortNames: string[];
+}
+
+export interface ResourceRef {
+  kind: string;
+  name: string;
+  namespace?: string | undefined;
+}
+
+export interface ResourceListItem {
+  ref: ResourceRef;
+  status: string;
+  age: string;
+  summary: string;
+}
+
+export interface ResourcePortForward {
+  localPort: number;
+  remotePort: number;
+}
+
+export interface ResourceDetailLine {
+  id: string;
+  text: string;
+  concealedText?: string | undefined;
+  revealable?: boolean | undefined;
+}
+
+export interface ResourceDetailSection {
+  title: string;
+  lines: Array<string | ResourceDetailLine>;
+}
+
+export interface ResourceDetail {
+  ref: ResourceRef;
+  summaryLines: string[];
+  summarySections: ResourceDetailSection[];
+  yaml: string;
+  replicas?: number | undefined;
+  portForward?: ResourcePortForward | undefined;
+}
+
+export interface EventItem {
+  type: string;
+  reason: string;
+  message: string;
+  age: string;
+  source: string;
+}
+
+export interface ActivePortForward {
+  id: string;
+  context: string;
+  namespace: string;
+  namespaced: boolean;
+  ref: ResourceRef;
+  localPort: number;
+  remotePort: number;
+  status: PortForwardStatus;
+  message?: string | undefined;
+}
+
+export interface AppError {
+  message: string;
+  detail?: string | undefined;
+}
+
+export interface AppState {
+  activePane: PaneId;
+  overlay?: OverlayId | undefined;
+  inspectorTab: InspectorTab;
+  kubectlAvailable: boolean;
+  statusMessage: string;
+  error?: AppError | undefined;
+  contexts: ClusterContext[];
+  contextsStatus: LoadStatus;
+  activeContext?: string | undefined;
+  namespaces: NamespaceItem[];
+  namespacesStatus: LoadStatus;
+  activeNamespace: string;
+  resourceKinds: ResourceKind[];
+  resourceKindsStatus: LoadStatus;
+  selectedKind: string;
+  resources: ResourceListItem[];
+  resourcesStatus: LoadStatus;
+  resourceFilter: string;
+  selectedResourceName?: string | undefined;
+  selectedResourceNames: string[];
+  selectedResourceDetail?: ResourceDetail | undefined;
+  selectedResourceDetailStatus: LoadStatus;
+  events: EventItem[];
+  eventsStatus: LoadStatus;
+  logsTarget?: string | undefined;
+  logsText: string;
+  logsStatus: LoadStatus;
+  revealedDetailLineIds: string[];
+  activePortForwards: ActivePortForward[];
+}

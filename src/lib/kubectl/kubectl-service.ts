@@ -1,0 +1,683 @@
+import { spawn, type ChildProcess } from "node:child_process";
+
+import { formatAge } from "../k8s/k8s-format";
+import { buildResourceDetail, type KubernetesResource } from "../k8s/resource-detail-builder";
+import type {
+  ClusterContext,
+  EventItem,
+  NamespaceItem,
+  ResourceDetail,
+  ResourceKind,
+  ResourceListItem,
+  ResourceRef,
+} from "../k8s/k8s-contracts";
+
+export class KubectlService {
+  async isAvailable(): Promise<boolean> {
+    try {
+      await this.run({ args: ["version", "--client"] });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async listContexts(): Promise<ClusterContext[]> {
+    const parsed = await this.runJson<KubeConfigContextResponse>({
+      args: ["config", "view", "-o", "json"],
+    });
+    const current = parsed["current-context"];
+
+    return (parsed.contexts ?? [])
+      .map((context) => context.name)
+      .filter((name): name is string => Boolean(name))
+      .map((name) => ({ name, isCurrent: name === current }));
+  }
+
+  async listNamespaces(options: ListNamespacesOptions): Promise<NamespaceItem[]> {
+    const parsed = await this.runJson<NamespaceListResponse>({
+      args: ["--context", options.context, "get", "namespaces", "-o", "json"],
+    });
+
+    return (parsed.items ?? [])
+      .map((item) => item.metadata?.name)
+      .filter((name): name is string => Boolean(name))
+      .map((name) => ({ name }));
+  }
+
+  async listResourceKinds(options: ListResourceKindsOptions): Promise<ResourceKind[]> {
+    const result = await this.run({
+      args: ["--context", options.context, "api-resources", "--cached=false", "-o", "wide"],
+    });
+
+    const lines = result.stdout
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .filter(Boolean);
+
+    const dataLines = lines.slice(1);
+    const parsed = dataLines
+      .map((line): ApiResourcesLine | undefined => {
+        const columns = line.split(/\s{2,}/).map((part) => part.trim());
+        const [name, shortNamesText = "", groupText = "", namespacedText = "", kindText = ""] = columns;
+
+        if (columns.length < 5 || !name || !namespacedText || !kindText) {
+          return undefined;
+        }
+
+        return {
+          name,
+          shortNames: shortNamesText === "<none>" ? [] : shortNamesText.split(","),
+          group: groupText === "<none>" ? "" : groupText,
+          namespaced: namespacedText === "true",
+          kind: kindText,
+        };
+      })
+      .filter((value): value is ApiResourcesLine => value !== undefined)
+      .map((value) => ({
+        name: value.name,
+        namespaced: value.namespaced,
+        group: value.group || undefined,
+        shortNames: value.shortNames,
+      }));
+
+    return curatedKinds(parsed);
+  }
+
+  async listResources(options: ListResourcesOptions): Promise<ResourceListItem[]> {
+    const args = ["--context", options.context, "get", options.resourceKind.name];
+
+    if (options.resourceKind.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    args.push("-o", "json");
+
+    const parsed = await this.runJson<GenericListResponse>({ args });
+
+    return (parsed.items ?? []).map((item) => ({
+      ref: {
+        kind: item.kind ?? options.resourceKind.name,
+        name: item.metadata?.name ?? "unknown",
+        namespace: item.metadata?.namespace,
+      },
+      status: resourceStatus(item),
+      age: formatAge(item.metadata?.creationTimestamp),
+      summary: resourceSummary(item),
+    }));
+  }
+
+  async getResourceDetail(options: GetResourceDetailOptions): Promise<ResourceDetail> {
+    const jsonArgs = ["--context", options.context, "get", options.resourceKind.name, options.name];
+    const yamlArgs = ["--context", options.context, "get", options.resourceKind.name, options.name];
+
+    if (options.resourceKind.namespaced) {
+      jsonArgs.push("-n", options.namespace);
+      yamlArgs.push("-n", options.namespace);
+    }
+
+    jsonArgs.push("-o", "json");
+    yamlArgs.push("-o", "yaml");
+
+    const [resource, yaml] = await Promise.all([
+      this.runJson<KubernetesResource>({ args: jsonArgs }),
+      this.runText({ args: yamlArgs }),
+    ]);
+
+    return buildResourceDetail({ resourceKind: options.resourceKind, resource, yaml });
+  }
+
+  async listResourceEvents(options: ListResourceEventsOptions): Promise<EventItem[]> {
+    const args = ["--context", options.context, "get", "events"];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    } else {
+      args.push("-A");
+    }
+
+    args.push("-o", "json");
+
+    const parsed = await this.runJson<EventListResponse>({ args });
+    const targetKind = normalizeKind(options.resourceRef.kind);
+
+    return (parsed.items ?? [])
+      .filter((item) => {
+        const involved = item.involvedObject;
+
+        if (!involved?.name || !involved.kind) {
+          return false;
+        }
+
+        if (normalizeKind(involved.kind) !== targetKind) {
+          return false;
+        }
+
+        if (involved.name !== options.resourceRef.name) {
+          return false;
+        }
+
+        if (
+          options.resourceRef.namespace &&
+          involved.namespace &&
+          involved.namespace !== options.resourceRef.namespace
+        ) {
+          return false;
+        }
+
+        return true;
+      })
+      .sort((left, right) => {
+        const leftTime = left.lastTimestamp ?? left.firstTimestamp ?? left.metadata?.creationTimestamp ?? "";
+        const rightTime = right.lastTimestamp ?? right.firstTimestamp ?? right.metadata?.creationTimestamp ?? "";
+        return rightTime.localeCompare(leftTime);
+      })
+      .slice(0, 50)
+      .map((item) => ({
+        type: item.type ?? "Normal",
+        reason: item.reason ?? "Unknown",
+        message: item.message ?? "",
+        age: formatAge(item.lastTimestamp ?? item.firstTimestamp ?? item.metadata?.creationTimestamp),
+        source: item.reportingComponent ?? item.source?.component ?? item.source?.host ?? "cluster",
+      }));
+  }
+
+  async getLogs(options: GetLogsOptions): Promise<GetLogsResult> {
+    const logTarget = normalizeLogTarget(options.resourceRef);
+
+    if (!logTarget) {
+      throw new Error(`Logs are not supported yet for ${options.resourceRef.kind}`);
+    }
+
+    const args = ["--context", options.context];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    args.push("logs", logTarget.target, "--tail=120");
+
+    if (logTarget.includeAllPods) {
+      args.push("--all-pods=true");
+    }
+
+    const text = await this.runText({ args });
+
+    return {
+      target: logTarget.target,
+      text,
+    };
+  }
+
+  streamLogs(options: StreamLogsOptions): StreamLogsResult {
+    const logTarget = normalizeLogTarget(options.resourceRef);
+
+    if (!logTarget) {
+      throw new Error(`Logs are not supported yet for ${options.resourceRef.kind}`);
+    }
+
+    const args = ["--context", options.context];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    args.push("logs", logTarget.target, "--tail=120", "--follow=true");
+
+    if (logTarget.includeAllPods) {
+      args.push("--all-pods=true");
+    }
+
+    return {
+      target: logTarget.target,
+      child: spawn("kubectl", args, { env: process.env }),
+    };
+  }
+
+  async scaleResource(options: ScaleResourceOptions): Promise<void> {
+    if (!supportsScale(options.resourceRef)) {
+      throw new Error(`Scale is not supported yet for ${options.resourceRef.kind}`);
+    }
+
+    const args = ["--context", options.context];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    args.push("scale", normalizeResourceTarget(options.resourceRef), `--replicas=${options.replicas}`);
+
+    await this.runText({ args });
+  }
+
+  async rolloutRestart(options: RolloutRestartOptions): Promise<void> {
+    if (!supportsRolloutRestart(options.resourceRef)) {
+      throw new Error(`Rollout restart is not supported yet for ${options.resourceRef.kind}`);
+    }
+
+    const args = ["--context", options.context];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    args.push("rollout", "restart", normalizeResourceTarget(options.resourceRef));
+
+    await this.runText({ args });
+  }
+
+  async deleteResource(options: DeleteResourceOptions): Promise<void> {
+    const args = ["--context", options.context];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    args.push("delete", normalizeResourceTarget(options.resourceRef));
+
+    await this.runText({ args });
+  }
+
+  startShell(options: StartShellOptions): ChildProcess {
+    const args = ["--context", options.context];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    const kind = normalizeKind(options.resourceRef.kind);
+    const target = kind === "pod" || kind === "pods" ? `pod/${options.resourceRef.name}` : normalizeResourceTarget(options.resourceRef);
+
+    args.push("exec", "-it", target, "--", "sh", "-lc", "exec ${SHELL:-/bin/sh}");
+
+    return spawn("kubectl", args, {
+      env: process.env,
+      stdio: "inherit",
+    });
+  }
+
+  startPortForward(options: StartPortForwardOptions): ChildProcess {
+    const target = normalizePortForwardTarget(options.resourceRef);
+
+    if (!target) {
+      throw new Error(`Port forward is not supported yet for ${options.resourceRef.kind}`);
+    }
+
+    const args = ["--context", options.context];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    args.push("port-forward", target, `${options.localPort}:${options.remotePort}`);
+
+    return spawn("kubectl", args, {
+      env: process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
+
+  private async runJson<T>(options: RunCommandOptions): Promise<T> {
+    const result = await this.run(options);
+    return JSON.parse(result.stdout) as T;
+  }
+
+  private async runText(options: RunCommandOptions): Promise<string> {
+    const result = await this.run(options);
+    return result.stdout;
+  }
+
+  private run(options: RunCommandOptions): Promise<KubectlCommandResult> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const child = spawn("kubectl", options.args, { env: process.env });
+
+      let stdout = "";
+      let stderr = "";
+
+      child.stdout.on("data", (chunk: Buffer | string) => {
+        stdout += chunk.toString();
+      });
+
+      child.stderr.on("data", (chunk: Buffer | string) => {
+        stderr += chunk.toString();
+      });
+
+      child.on("error", (error) => {
+        settled = true;
+        reject(error);
+      });
+
+      child.on("close", (code) => {
+        if (settled) {
+          return;
+        }
+
+        if (code === 0) {
+          settled = true;
+          resolve({ stdout, stderr });
+          return;
+        }
+
+        settled = true;
+        reject(parseKubectlError(stderr, options.args));
+      });
+    });
+  }
+}
+
+export interface ListNamespacesOptions {
+  context: string;
+}
+
+export interface ListResourceKindsOptions {
+  context: string;
+}
+
+export interface ListResourcesOptions {
+  context: string;
+  namespace: string;
+  resourceKind: ResourceKind;
+}
+
+export interface GetResourceDetailOptions {
+  context: string;
+  namespace: string;
+  resourceKind: ResourceKind;
+  name: string;
+}
+
+export interface ListResourceEventsOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+}
+
+export interface GetLogsOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+}
+
+export interface GetLogsResult {
+  target: string;
+  text: string;
+}
+
+export interface StreamLogsOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+}
+
+export interface StreamLogsResult {
+  target: string;
+  child: ChildProcess;
+}
+
+export interface ScaleResourceOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+  replicas: number;
+}
+
+export interface RolloutRestartOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+}
+
+export interface DeleteResourceOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+}
+
+export interface StartShellOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+}
+
+export interface StartPortForwardOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+  localPort: number;
+  remotePort: number;
+}
+
+interface RunCommandOptions {
+  args: string[];
+}
+
+interface KubectlCommandResult {
+  stdout: string;
+  stderr: string;
+}
+
+interface KubeConfigContextResponse {
+  contexts?: Array<{ name?: string | undefined }> | undefined;
+  "current-context"?: string | undefined;
+}
+
+interface NamespaceListResponse {
+  items?: Array<{ metadata?: { name?: string | undefined } | undefined }> | undefined;
+}
+
+interface ApiResourcesLine {
+  name: string;
+  shortNames: string[];
+  group: string;
+  namespaced: boolean;
+  kind: string;
+}
+
+interface GenericListResponse {
+  apiVersion?: string | undefined;
+  kind?: string | undefined;
+  items?: GenericListItem[] | undefined;
+}
+
+interface GenericListItem {
+  kind?: string | undefined;
+  metadata?: {
+    name?: string | undefined;
+    namespace?: string | undefined;
+    creationTimestamp?: string | undefined;
+  } | undefined;
+  spec?: Record<string, unknown> | undefined;
+  status?: Record<string, unknown> | undefined;
+}
+
+interface EventListResponse {
+  items?: EventResponseItem[] | undefined;
+}
+
+interface EventResponseItem {
+  metadata?: {
+    creationTimestamp?: string | undefined;
+  } | undefined;
+  involvedObject?: {
+    kind?: string | undefined;
+    name?: string | undefined;
+    namespace?: string | undefined;
+  } | undefined;
+  reason?: string | undefined;
+  message?: string | undefined;
+  type?: string | undefined;
+  source?: {
+    component?: string | undefined;
+    host?: string | undefined;
+  } | undefined;
+  reportingComponent?: string | undefined;
+  firstTimestamp?: string | undefined;
+  lastTimestamp?: string | undefined;
+}
+
+function parseKubectlError(stderr: string, args: string[]): Error {
+  const message = stderr.trim() || `kubectl ${args.join(" ")} failed`;
+  return new Error(message);
+}
+
+function resourceStatus(resource: GenericListItem): string {
+  const status = resource.status ?? {};
+
+  if (typeof status.phase === "string") {
+    return status.phase;
+  }
+
+  if (typeof status.readyReplicas === "number" && typeof resource.spec?.replicas === "number") {
+    return `${status.readyReplicas}/${resource.spec.replicas} ready`;
+  }
+
+  if (typeof status.availableReplicas === "number" && typeof resource.spec?.replicas === "number") {
+    return `${status.availableReplicas}/${resource.spec.replicas} available`;
+  }
+
+  if (typeof status.capacity === "object") {
+    return "capacity";
+  }
+
+  return "-";
+}
+
+function resourceSummary(resource: GenericListItem): string {
+  const spec = resource.spec ?? {};
+  const status = resource.status ?? {};
+
+  if (typeof spec.clusterIP === "string") {
+    return `clusterIP ${spec.clusterIP}`;
+  }
+
+  if (typeof spec.nodeName === "string") {
+    return `node ${spec.nodeName}`;
+  }
+
+  if (typeof status.hostIP === "string") {
+    return `host ${status.hostIP}`;
+  }
+
+  if (typeof status.podIP === "string") {
+    return `podIP ${status.podIP}`;
+  }
+
+  return "";
+}
+
+function curatedKinds(kinds: ResourceKind[]): ResourceKind[] {
+  const preferredOrder = [
+    "pods",
+    "deployments",
+    "statefulsets",
+    "daemonsets",
+    "services",
+    "ingresses",
+    "jobs",
+    "cronjobs",
+    "configmaps",
+    "secrets",
+    "nodes",
+    "namespaces",
+    "events",
+    "persistentvolumeclaims",
+    "persistentvolumes",
+  ];
+
+  const kindMap = new Map(kinds.map((kind) => [kind.name, kind]));
+  const curated = preferredOrder
+    .map((name) => kindMap.get(name))
+    .filter((kind): kind is ResourceKind => kind !== undefined);
+
+  if (curated.length > 0) {
+    return curated;
+  }
+
+  return kinds.slice(0, 20);
+}
+
+function normalizeKind(kind: string): string {
+  return kind.trim().toLowerCase();
+}
+
+function normalizeLogTarget(ref: ResourceRef): { target: string; includeAllPods: boolean } | undefined {
+  const kind = normalizeKind(ref.kind);
+
+  if (kind === "pod" || kind === "pods") {
+    return { target: `pod/${ref.name}`, includeAllPods: false };
+  }
+
+  if (kind === "deployment" || kind === "deployments") {
+    return { target: `deployment/${ref.name}`, includeAllPods: true };
+  }
+
+  if (kind === "job" || kind === "jobs") {
+    return { target: `job/${ref.name}`, includeAllPods: true };
+  }
+
+  if (kind === "replicaset" || kind === "replicasets") {
+    return { target: `replicaset/${ref.name}`, includeAllPods: true };
+  }
+
+  if (kind === "statefulset" || kind === "statefulsets") {
+    return { target: `statefulset/${ref.name}`, includeAllPods: true };
+  }
+
+  if (kind === "daemonset" || kind === "daemonsets") {
+    return { target: `daemonset/${ref.name}`, includeAllPods: true };
+  }
+
+  return undefined;
+}
+
+function normalizeResourceTarget(ref: ResourceRef): string {
+  const kind = normalizeKind(ref.kind);
+  return `${kind}/${ref.name}`;
+}
+
+function normalizePortForwardTarget(ref: ResourceRef): string | undefined {
+  const kind = normalizeKind(ref.kind);
+
+  if (kind === "pod" || kind === "pods") {
+    return `pod/${ref.name}`;
+  }
+
+  if (kind === "service" || kind === "services") {
+    return `service/${ref.name}`;
+  }
+
+  if (kind === "deployment" || kind === "deployments") {
+    return `deployment/${ref.name}`;
+  }
+
+  if (kind === "replicaset" || kind === "replicasets") {
+    return `replicaset/${ref.name}`;
+  }
+
+  if (kind === "statefulset" || kind === "statefulsets") {
+    return `statefulset/${ref.name}`;
+  }
+
+  return undefined;
+}
+
+function supportsRolloutRestart(ref: ResourceRef): boolean {
+  const kind = normalizeKind(ref.kind);
+
+  return ["deployment", "deployments", "statefulset", "statefulsets", "daemonset", "daemonsets"].includes(kind);
+}
+
+function supportsScale(ref: ResourceRef): boolean {
+  const kind = normalizeKind(ref.kind);
+
+  return ["deployment", "deployments", "statefulset", "statefulsets", "replicaset", "replicasets"].includes(kind);
+}
