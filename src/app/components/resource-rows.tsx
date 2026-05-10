@@ -1,0 +1,104 @@
+import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
+import { useEffect, useRef } from "react";
+
+import { GLYPHS, ROW_SELECTED, ROW_SELECTED_ALT, TEXT_PRIMARY, TEXT_SUBTLE, toneStyles } from "../theme";
+import { resourceEmptyState, statusTone } from "../utils";
+import type { LoadStatus, ResourceListItem } from "../../lib/k8s/k8s-contracts";
+
+export interface ResourceRowsProps {
+  resources: ResourceListItem[];
+  selectedName?: string | undefined;
+  selectedNames: string[];
+  status: LoadStatus;
+  filter: string;
+  onSelect: (name?: string | undefined) => void;
+  onToggleSelected: (name: string) => void;
+  onActivate: () => void;
+}
+
+export function ResourceRows({
+  resources,
+  selectedName,
+  selectedNames,
+  status,
+  filter,
+  onSelect,
+  onToggleSelected,
+  onActivate,
+}: ResourceRowsProps) {
+  const scrollRef = useRef<ScrollBoxRenderable | null>(null);
+
+  useEffect(() => {
+    if (selectedName) {
+      scrollRef.current?.scrollChildIntoView(`resource:${selectedName}`);
+    }
+  }, [selectedName, resources]);
+
+  if (resources.length === 0) {
+    return (
+      <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+        {resourceEmptyState(status, filter)}
+      </text>
+    );
+  }
+
+  return (
+    <scrollbox ref={scrollRef} onMouseDown={onActivate} style={{ flexGrow: 1 }}>
+      <box style={{ flexDirection: "column", width: "100%" }}>
+        {resources.map((resource) => {
+          const selected = resource.ref.name === selectedName;
+          const marked = selectedNames.includes(resource.ref.name);
+          const palette = toneStyles(statusTone(resource.status));
+
+          // Determine status glyph
+          const tone = statusTone(resource.status);
+          const statusGlyph =
+            tone === "danger" ? GLYPHS.cross :
+            tone === "warning" ? GLYPHS.warn :
+            tone === "success" ? GLYPHS.dot :
+            GLYPHS.dotEmpty;
+
+          return (
+            <box
+              id={`resource:${resource.ref.name}`}
+              key={`${resource.ref.kind}:${resource.ref.namespace ?? "cluster"}:${resource.ref.name}`}
+              onMouseDown={() => {
+                onActivate();
+                onSelect(resource.ref.name);
+              }}
+              style={{
+                width: "100%",
+                flexDirection: "column",
+                paddingLeft: 1,
+                paddingRight: 1,
+                backgroundColor: selected ? ROW_SELECTED : marked ? ROW_SELECTED_ALT : undefined,
+              }}
+            >
+              {/* Name row: cursor ▶ + mark ◆/◇ + name */}
+              <text fg={TEXT_PRIMARY} attributes={selected ? TextAttributes.BOLD : undefined}>
+                <span fg={selected ? palette.fg : "transparent"}>{GLYPHS.cursor}</span>
+                {" "}
+                <span
+                  fg={marked ? palette.fg : TEXT_SUBTLE}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onToggleSelected(resource.ref.name);
+                  }}
+                >
+                  {marked ? GLYPHS.marked : GLYPHS.unmarked}
+                </span>
+                {` ${resource.ref.name}`}
+              </text>
+              {/* Status row: dot + status text + age + summary */}
+              <text fg={palette.fg}>
+                {"   "}
+                <span fg={palette.fg}>{statusGlyph}</span>
+                {` ${resource.status}  ${resource.age}${resource.summary ? `  ${resource.summary}` : ""}`}
+              </text>
+            </box>
+          );
+        })}
+      </box>
+    </scrollbox>
+  );
+}

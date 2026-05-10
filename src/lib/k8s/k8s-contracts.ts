@@ -1,6 +1,6 @@
 export type PaneId = "clusters" | "resources" | "inspector";
 
-export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs";
+export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs" | "scale";
 
 export type InspectorTab = "summary" | "yaml" | "events";
 
@@ -45,8 +45,14 @@ export interface ResourcePortForward {
 export interface ResourceDetailLine {
   id: string;
   text: string;
-  concealedText?: string | undefined;
+  /** The actual value shown when the user reveals a concealed line (e.g. a secret reference). */
+  revealedText?: string | undefined;
   revealable?: boolean | undefined;
+  /**
+   * Present when this line is backed by a Kubernetes Secret.
+   * key is set for a specific key ref; omitted for envFrom (all keys).
+   */
+  secretRef?: { name: string; key?: string | undefined } | undefined;
 }
 
 export interface ResourceDetailSection {
@@ -88,6 +94,14 @@ export interface AppError {
   detail?: string | undefined;
 }
 
+export type NotificationTone = "info" | "success" | "warning" | "danger";
+
+export interface Notification {
+  id: string;
+  tone: NotificationTone;
+  message: string;
+}
+
 export interface AppState {
   activePane: PaneId;
   overlay?: OverlayId | undefined;
@@ -117,5 +131,8 @@ export interface AppState {
   logsText: string;
   logsStatus: LoadStatus;
   revealedDetailLineIds: string[];
+  /** Maps line ID → fetched plaintext secret value for lines that have been revealed */
+  revealedSecretValues: Record<string, string>;
   activePortForwards: ActivePortForward[];
+  notifications: Notification[];
 }

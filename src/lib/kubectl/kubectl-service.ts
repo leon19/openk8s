@@ -12,6 +12,8 @@ import type {
   ResourceRef,
 } from "../k8s/k8s-contracts";
 
+const KUBECTL_TIMEOUT_MS = 15_000;
+
 export class KubectlService {
   async isAvailable(): Promise<boolean> {
     try {
@@ -182,33 +184,6 @@ export class KubectlService {
       }));
   }
 
-  async getLogs(options: GetLogsOptions): Promise<GetLogsResult> {
-    const logTarget = normalizeLogTarget(options.resourceRef);
-
-    if (!logTarget) {
-      throw new Error(`Logs are not supported yet for ${options.resourceRef.kind}`);
-    }
-
-    const args = ["--context", options.context];
-
-    if (options.namespaced) {
-      args.push("-n", options.namespace);
-    }
-
-    args.push("logs", logTarget.target, "--tail=120");
-
-    if (logTarget.includeAllPods) {
-      args.push("--all-pods=true");
-    }
-
-    const text = await this.runText({ args });
-
-    return {
-      target: logTarget.target,
-      text,
-    };
-  }
-
   streamLogs(options: StreamLogsOptions): StreamLogsResult {
     const logTarget = normalizeLogTarget(options.resourceRef);
 
@@ -230,7 +205,7 @@ export class KubectlService {
 
     return {
       target: logTarget.target,
-      child: spawn("kubectl", args, { env: process.env }),
+      child: spawn("kubectl", args, { env: process.env, stdio: ["ignore", "pipe", "pipe"] }),
     };
   }
 
@@ -285,9 +260,11 @@ export class KubectlService {
       args.push("-n", options.namespace);
     }
 
+    // pod/name is the canonical exec target; other workload kinds are also accepted by kubectl exec
     const kind = normalizeKind(options.resourceRef.kind);
     const target = kind === "pod" || kind === "pods" ? `pod/${options.resourceRef.name}` : normalizeResourceTarget(options.resourceRef);
 
+    // sh -lc lets $SHELL expand inside the child shell, not this process
     args.push("exec", "-it", target, "--", "sh", "-lc", "exec ${SHELL:-/bin/sh}");
 
     return spawn("kubectl", args, {
@@ -317,6 +294,40 @@ export class KubectlService {
     });
   }
 
+  /** Returns true if kubectl scale is supported for the given resource kind. */
+  canScale(ref: ResourceRef): boolean {
+    return supportsScale(ref);
+  }
+
+  /** Returns true if kubectl rollout restart is supported for the given resource kind. */
+  canRolloutRestart(ref: ResourceRef): boolean {
+    return supportsRolloutRestart(ref);
+  }
+
+  /** Fetches and base64-decodes a single key from a Kubernetes Secret. */
+  async getSecretValue(options: GetSecretValueOptions): Promise<string> {
+    const args = ["--context", options.context, "-n", options.namespace, "get", "secret", options.name, "-o", "json"];
+    const parsed = await this.runJson<SecretResponse>({ args });
+    const encoded = parsed.data?.[options.key];
+
+    if (!encoded) {
+      throw new Error(`Key "${options.key}" not found in secret "${options.name}"`);
+    }
+
+    return Buffer.from(encoded, "base64").toString("utf8");
+  }
+
+  /** Fetches and base64-decodes all keys from a Kubernetes Secret. */
+  async getAllSecretValues(options: GetAllSecretValuesOptions): Promise<Record<string, string>> {
+    const args = ["--context", options.context, "-n", options.namespace, "get", "secret", options.name, "-o", "json"];
+    const parsed = await this.runJson<SecretResponse>({ args });
+    const data = parsed.data ?? {};
+
+    return Object.fromEntries(
+      Object.entries(data).map(([key, encoded]) => [key, Buffer.from(encoded, "base64").toString("utf8")]),
+    );
+  }
+
   private async runJson<T>(options: RunCommandOptions): Promise<T> {
     const result = await this.run(options);
     return JSON.parse(result.stdout) as T;
@@ -330,7 +341,16 @@ export class KubectlService {
   private run(options: RunCommandOptions): Promise<KubectlCommandResult> {
     return new Promise((resolve, reject) => {
       let settled = false;
-      const child = spawn("kubectl", options.args, { env: process.env });
+      const child = spawn("kubectl", options.args, { env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+
+      const timeoutId = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        child.kill("SIGTERM");
+        reject(new Error(`kubectl ${options.args.slice(0, 4).join(" ")} timed out after ${KUBECTL_TIMEOUT_MS / 1_000}s`));
+      }, KUBECTL_TIMEOUT_MS);
 
       let stdout = "";
       let stderr = "";
@@ -344,11 +364,14 @@ export class KubectlService {
       });
 
       child.on("error", (error) => {
+        clearTimeout(timeoutId);
         settled = true;
         reject(error);
       });
 
       child.on("close", (code) => {
+        clearTimeout(timeoutId);
+
         if (settled) {
           return;
         }
@@ -392,18 +415,6 @@ export interface ListResourceEventsOptions {
   namespace: string;
   resourceRef: ResourceRef;
   namespaced: boolean;
-}
-
-export interface GetLogsOptions {
-  context: string;
-  namespace: string;
-  resourceRef: ResourceRef;
-  namespaced: boolean;
-}
-
-export interface GetLogsResult {
-  target: string;
-  text: string;
 }
 
 export interface StreamLogsOptions {
@@ -456,6 +467,19 @@ export interface StartPortForwardOptions {
   remotePort: number;
 }
 
+export interface GetSecretValueOptions {
+  context: string;
+  namespace: string;
+  name: string;
+  key: string;
+}
+
+export interface GetAllSecretValuesOptions {
+  context: string;
+  namespace: string;
+  name: string;
+}
+
 interface RunCommandOptions {
   args: string[];
 }
@@ -501,6 +525,10 @@ interface GenericListItem {
 
 interface EventListResponse {
   items?: EventResponseItem[] | undefined;
+}
+
+interface SecretResponse {
+  data?: Record<string, string> | undefined;
 }
 
 interface EventResponseItem {
@@ -672,12 +700,10 @@ function normalizePortForwardTarget(ref: ResourceRef): string | undefined {
 
 function supportsRolloutRestart(ref: ResourceRef): boolean {
   const kind = normalizeKind(ref.kind);
-
   return ["deployment", "deployments", "statefulset", "statefulsets", "daemonset", "daemonsets"].includes(kind);
 }
 
 function supportsScale(ref: ResourceRef): boolean {
   const kind = normalizeKind(ref.kind);
-
   return ["deployment", "deployments", "statefulset", "statefulsets", "replicaset", "replicasets"].includes(kind);
 }

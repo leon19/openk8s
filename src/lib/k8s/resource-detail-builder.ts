@@ -265,13 +265,19 @@ function formatValueFrom(value: unknown): string {
   return "-";
 }
 
-function buildEnvLine(id: string, text: string, concealedText?: string | undefined): ResourceDetailLine {
-  return concealedText
+function buildEnvLine(
+  id: string,
+  text: string,
+  revealedText?: string | undefined,
+  secretRef?: ResourceDetailLine["secretRef"],
+): ResourceDetailLine {
+  return revealedText
     ? {
         id,
         text,
-        concealedText,
+        revealedText,
         revealable: true,
+        secretRef,
       }
     : {
         id,
@@ -479,8 +485,15 @@ function buildPodSections(options: BuildPodSectionsOptions): ResourceDetailSecti
         const secretKeyRef = asRecord(valueFrom?.secretKeyRef);
 
         if (secretKeyRef) {
-          const secretRef = `secret:${asString(secretKeyRef.name) ?? "unknown"}/${asString(secretKeyRef.key) ?? "key"}`;
-          return buildEnvLine(`${containerName}:env:${name}:${index}`, `${name}=<hidden>`, `${name}=${secretRef}`);
+          const secretName = asString(secretKeyRef.name) ?? "unknown";
+          const secretKey = asString(secretKeyRef.key) ?? "key";
+          const secretRefText = `secret:${secretName}/${secretKey}`;
+          return buildEnvLine(
+            `${containerName}:env:${name}:${index}`,
+            `${name}=*****`,
+            `${name}=${secretRefText}`,
+            { name: secretName, key: secretKey },
+          );
         }
 
         return buildEnvLine(`${containerName}:env:${name}:${index}`, `${name}=${value ?? formatValueFrom(entry.valueFrom)}`);
@@ -493,11 +506,17 @@ function buildPodSections(options: BuildPodSectionsOptions): ResourceDetailSecti
         const secretRef = asRecord(entry.secretRef);
 
         if (secretRef) {
-          const ref = `secret:${asString(secretRef.name) ?? "unknown"}`;
-          return buildEnvLine(`${containerName}:envfrom:secret:${index}`, "envFrom=<hidden>", `envFrom=${ref}`);
+          const secretName = asString(secretRef.name) ?? "unknown";
+          // envFrom imports ALL keys from the referenced Secret as individual env vars
+          return buildEnvLine(
+            `${containerName}:envfrom:secret:${index}`,
+            `envFrom: secret/${secretName} → *****`,
+            `envFrom: secret/${secretName} (all keys imported)`,
+            { name: secretName },
+          );
         }
 
-        return buildEnvLine(`${containerName}:envfrom:${index}`, `envFrom=${formatEnvFromSource(entry)}`);
+        return buildEnvLine(`${containerName}:envfrom:${index}`, `envFrom: ${formatEnvFromSource(entry)}`);
       });
 
     return [...envLines, ...envFromLines];

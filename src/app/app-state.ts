@@ -4,6 +4,7 @@ import type {
   AppState,
   EventItem,
   LoadStatus,
+  Notification,
   OverlayId,
   PaneId,
   ResourceDetail,
@@ -11,7 +12,7 @@ import type {
   ResourceListItem,
 } from "../lib/k8s/k8s-contracts";
 
-export const DEFAULT_NAMESPACE = "openk8s-demo";
+export const DEFAULT_NAMESPACE = "default";
 
 export const initialState: AppState = {
   activePane: "resources",
@@ -42,7 +43,9 @@ export const initialState: AppState = {
   logsText: "",
   logsStatus: "idle",
   revealedDetailLineIds: [],
+  revealedSecretValues: {},
   activePortForwards: [],
+  notifications: [],
 };
 
 export interface SetActivePaneAction {
@@ -210,6 +213,22 @@ export interface SetLogsDataAction {
   logsStatus: LoadStatus;
 }
 
+export interface PushNotificationAction {
+  type: "pushNotification";
+  notification: Notification;
+}
+
+export interface DismissNotificationAction {
+  type: "dismissNotification";
+  id: string;
+}
+
+export interface SetRevealedSecretValueAction {
+  type: "setRevealedSecretValue";
+  id: string;
+  value: string;
+}
+
 export type AppAction =
   | SetActivePaneAction
   | CyclePaneAction
@@ -242,7 +261,10 @@ export type AppAction =
   | UpdateActivePortForwardAction
   | RemoveActivePortForwardAction
   | ClearTransientViewsAction
-  | SetLogsDataAction;
+  | SetLogsDataAction
+  | PushNotificationAction
+  | DismissNotificationAction
+  | SetRevealedSecretValueAction;
 
 const PANE_ORDER: PaneId[] = ["clusters", "resources", "inspector"];
 
@@ -358,6 +380,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
         logsText: "",
         logsStatus: "idle",
         revealedDetailLineIds: [],
+        revealedSecretValues: {},
         selectedResourceNames: [],
       };
     case "setLogsData":
@@ -366,6 +389,24 @@ export function reducer(state: AppState, action: AppAction): AppState {
         logsTarget: action.logsTarget,
         logsText: action.logsText,
         logsStatus: action.logsStatus,
+      };
+    case "pushNotification":
+      return {
+        ...state,
+        notifications: [...state.notifications, action.notification],
+      };
+    case "dismissNotification":
+      return {
+        ...state,
+        notifications: state.notifications.filter((n) => n.id !== action.id),
+      };
+    case "setRevealedSecretValue":
+      return {
+        ...state,
+        revealedSecretValues: {
+          ...state.revealedSecretValues,
+          [action.id]: action.value,
+        },
       };
     default:
       return state;
