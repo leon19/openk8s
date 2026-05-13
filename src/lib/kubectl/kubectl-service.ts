@@ -24,6 +24,15 @@ export class KubectlService {
     }
   }
 
+  async isHelmAvailable(): Promise<boolean> {
+    try {
+      await this.runHelm({ args: ["version", "--short"] });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async listContexts(): Promise<ClusterContext[]> {
     const parsed = await this.runJson<KubeConfigContextResponse>({
       args: ["config", "view", "-o", "json"],
@@ -48,9 +57,10 @@ export class KubectlService {
   }
 
   async listResourceKinds(options: ListResourceKindsOptions): Promise<ResourceKind[]> {
-    const result = await this.run({
-      args: ["--context", options.context, "api-resources", "--cached=false", "-o", "wide"],
-    });
+    const [result, helmAvailable] = await Promise.all([
+      this.run({ args: ["--context", options.context, "api-resources", "--cached=false", "-o", "wide"] }),
+      this.isHelmAvailable(),
+    ]);
 
     const lines = result.stdout
       .split("\n")
@@ -83,10 +93,20 @@ export class KubectlService {
         shortNames: value.shortNames,
       }));
 
-    return curatedKinds(parsed);
+    const curated = curatedKinds(parsed);
+
+    if (helmAvailable) {
+      curated.push({ name: "helmreleases", namespaced: true, shortNames: ["hr"] });
+    }
+
+    return curated;
   }
 
   async listResources(options: ListResourcesOptions): Promise<ResourceListItem[]> {
+    if (options.resourceKind.name === "helmreleases") {
+      return this.listHelmReleases(options);
+    }
+
     const args = ["--context", options.context, "get", options.resourceKind.name];
 
     if (options.resourceKind.namespaced) {
@@ -110,6 +130,10 @@ export class KubectlService {
   }
 
   async getResourceDetail(options: GetResourceDetailOptions): Promise<ResourceDetail> {
+    if (options.resourceKind.name === "helmreleases") {
+      return this.getHelmReleaseDetail(options);
+    }
+
     const jsonArgs = ["--context", options.context, "get", options.resourceKind.name, options.name];
     const yamlArgs = ["--context", options.context, "get", options.resourceKind.name, options.name];
 
@@ -242,6 +266,10 @@ export class KubectlService {
   }
 
   async deleteResource(options: DeleteResourceOptions): Promise<void> {
+    if (normalizeKind(options.resourceRef.kind) === "helmreleases") {
+      return this.uninstallHelmRelease(options);
+    }
+
     const args = ["--context", options.context];
 
     if (options.namespaced) {
@@ -328,6 +356,83 @@ export class KubectlService {
     );
   }
 
+  private async listHelmReleases(options: ListResourcesOptions): Promise<ResourceListItem[]> {
+    const args = ["list", "--kube-context", options.context, "-n", options.namespace, "-o", "json"];
+    const result = await this.runHelm({ args });
+    const items = JSON.parse(result.stdout) as HelmListItem[];
+
+    return items.map((item) => ({
+      ref: {
+        kind: "helmreleases",
+        name: item.name,
+        namespace: item.namespace,
+      },
+      status: item.status,
+      age: formatAge(item.updated),
+      summary: item.chart,
+    }));
+  }
+
+  private async getHelmReleaseDetail(options: GetResourceDetailOptions): Promise<ResourceDetail> {
+    const baseArgs = ["--kube-context", options.context, "-n", options.namespace];
+
+    const [statusResult, valuesResult] = await Promise.all([
+      this.runHelm({ args: ["status", options.name, ...baseArgs, "-o", "json"] }),
+      this.runHelm({ args: ["get", "values", options.name, ...baseArgs] }),
+    ]);
+
+    const status = JSON.parse(statusResult.stdout) as HelmStatusResponse;
+    const yaml = valuesResult.stdout;
+
+    const overviewLines: string[] = [
+      `name: ${status.name}`,
+      `namespace: ${status.namespace}`,
+      `chart: ${status.chart.metadata.name}`,
+      `chartVersion: ${status.chart.metadata.version}`,
+      ...(status.chart.metadata.appVersion ? [`appVersion: ${status.chart.metadata.appVersion}`] : []),
+      `revision: ${status.version}`,
+      `status: ${status.info.status}`,
+      `firstDeployed: ${status.info.first_deployed}`,
+      `lastDeployed: ${status.info.last_deployed}`,
+      ...(status.info.description ? [`description: ${status.info.description}`] : []),
+    ];
+
+    const notesLines =
+      status.info.notes
+        ?.split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.length > 0) ?? [];
+
+    const summarySections = [
+      { title: "Overview", lines: overviewLines },
+      ...(notesLines.length > 0 ? [{ title: "Notes", lines: notesLines }] : []),
+    ];
+
+    const summaryLines = summarySections.flatMap((section) => [
+      section.title,
+      ...section.lines.map((line) => `  ${line}`),
+    ]);
+
+    return {
+      ref: {
+        kind: "helmreleases",
+        name: status.name,
+        namespace: status.namespace,
+      },
+      summaryLines,
+      summarySections,
+      yaml,
+      replicas: undefined,
+      portForwards: undefined,
+    };
+  }
+
+  private async uninstallHelmRelease(options: DeleteResourceOptions): Promise<void> {
+    await this.runHelm({
+      args: ["uninstall", options.resourceRef.name, "--kube-context", options.context, "-n", options.namespace],
+    });
+  }
+
   private async runJson<T>(options: RunCommandOptions): Promise<T> {
     const result = await this.run(options);
     return JSON.parse(result.stdout) as T;
@@ -384,6 +489,56 @@ export class KubectlService {
 
         settled = true;
         reject(parseKubectlError(stderr, options.args));
+      });
+    });
+  }
+
+  private runHelm(options: RunCommandOptions): Promise<KubectlCommandResult> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const child = spawn("helm", options.args, { env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+
+      const timeoutId = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        child.kill("SIGTERM");
+        reject(new Error(`helm ${options.args.slice(0, 4).join(" ")} timed out after ${KUBECTL_TIMEOUT_MS / 1_000}s`));
+      }, KUBECTL_TIMEOUT_MS);
+
+      let stdout = "";
+      let stderr = "";
+
+      child.stdout.on("data", (chunk: Buffer | string) => {
+        stdout += chunk.toString();
+      });
+
+      child.stderr.on("data", (chunk: Buffer | string) => {
+        stderr += chunk.toString();
+      });
+
+      child.on("error", (error) => {
+        clearTimeout(timeoutId);
+        settled = true;
+        reject(error);
+      });
+
+      child.on("close", (code) => {
+        clearTimeout(timeoutId);
+
+        if (settled) {
+          return;
+        }
+
+        if (code === 0) {
+          settled = true;
+          resolve({ stdout, stderr });
+          return;
+        }
+
+        settled = true;
+        reject(new Error(stderr.trim() || `helm ${options.args.join(" ")} failed`));
       });
     });
   }
@@ -550,6 +705,36 @@ interface EventResponseItem {
   reportingComponent?: string | undefined;
   firstTimestamp?: string | undefined;
   lastTimestamp?: string | undefined;
+}
+
+interface HelmListItem {
+  name: string;
+  namespace: string;
+  revision: string;
+  updated: string;
+  status: string;
+  chart: string;
+  app_version: string;
+}
+
+interface HelmStatusResponse {
+  name: string;
+  namespace: string;
+  version: number;
+  info: {
+    first_deployed: string;
+    last_deployed: string;
+    status: string;
+    notes?: string | undefined;
+    description?: string | undefined;
+  };
+  chart: {
+    metadata: {
+      name: string;
+      version: string;
+      appVersion?: string | undefined;
+    };
+  };
 }
 
 function parseKubectlError(stderr: string, args: string[]): Error {

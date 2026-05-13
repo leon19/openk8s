@@ -66,7 +66,7 @@ export interface ResourceDetail {
   summarySections: ResourceDetailSection[];
   yaml: string;
   replicas?: number | undefined;
-  portForward?: ResourcePortForward | undefined;
+  portForwards?: ResourcePortForward[] | undefined;
 }
 
 export interface EventItem {

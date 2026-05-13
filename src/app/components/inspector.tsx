@@ -161,7 +161,11 @@ export function InspectorBody({
       <scrollbox
         focused={active}
         scrollX
-        onMouseDown={onActivate}
+        horizontalScrollbarOptions={{ showArrows: false }}
+        onMouseDown={() => {
+          onActivate();
+          if (detail?.yaml) onCopyText(detail.yaml, "YAML");
+        }}
         flexGrow={1}
       >
         <box style={{ flexDirection: "column", paddingRight: 1 }}>
@@ -328,11 +332,18 @@ function DetailSectionsInternal({ sections, revealedIds, revealedSecretValues, o
                   <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
                     {"  "}
                     {displayText}
-                    {isRevealable && !isRevealed ? (
-                      <span fg={KEY_HINT}>{" [reveal]"}</span>
-                    ) : undefined}
                   </text>
                 </box>
+                {isRevealable && (
+                  <box
+                    onMouseDown={() => onToggleReveal(structuredLine!.id)}
+                    style={{ paddingLeft: 1 }}
+                  >
+                    <text fg={KEY_HINT} attributes={TextAttributes.DIM}>
+                      {isRevealed ? "[hide]" : "[reveal]"}
+                    </text>
+                  </box>
+                )}
                 {hasCopyButton && (
                   <box onMouseDown={() => onCopyText(copyValue, copyLabel)} style={{ paddingLeft: 1 }}>
                     <text fg={KEY_HINT} attributes={TextAttributes.DIM}>

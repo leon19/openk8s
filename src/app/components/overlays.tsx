@@ -1,5 +1,4 @@
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
-import { useEffect, useRef } from "react";
 
 import {
   DANGER,
@@ -13,6 +12,7 @@ import {
   TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SUBTLE,
+  YAML_COMMENT,
   toneStyles,
 } from "../theme";
 import { statusLine } from "../utils";
@@ -32,6 +32,12 @@ function KeyHintRow({ hints }: { hints: [string, string][] }) {
     </box>
   );
 }
+
+// ── Shared dialog position ────────────────────────────────────────────────────
+
+const DIALOG_LEFT = "28%";
+const DIALOG_TOP = "20%";
+const DIALOG_WIDTH = "44%";
 
 // ── SelectOverlay ─────────────────────────────────────────────────────────────
 
@@ -60,17 +66,7 @@ export function SelectOverlay({ title, items, selectedIndex, onChange }: SelectO
       }}
       title={title}
     >
-      <box style={{ flexDirection: "row", columnGap: 2 }}>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.enter}</span>
-          {" select"}
-        </text>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.esc}</span>
-          {" close"}
-        </text>
-      </box>
-      <box style={{ flexGrow: 1, marginTop: 1 }}>
+      <box style={{ flexGrow: 1 }}>
         <select
           focused
           style={{ flexGrow: 1 }}
@@ -89,6 +85,16 @@ export function SelectOverlay({ title, items, selectedIndex, onChange }: SelectO
           onChange={(index) => onChange(index)}
         />
       </box>
+      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
+        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+          <span fg={KEY_HINT}>{GLYPHS.enter}</span>
+          {" select"}
+        </text>
+        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+          <span fg={KEY_HINT}>{GLYPHS.esc}</span>
+          {" close"}
+        </text>
+      </box>
     </box>
   );
 }
@@ -103,15 +109,15 @@ export function DeleteConfirmOverlay({ targets }: DeleteConfirmOverlayProps) {
   const palette = toneStyles("danger");
   const title =
     targets.length <= 1 ? `Delete ${statusLine({ ref: targets[0] })}?` : `Delete ${targets.length} selected resources?`;
-  const overlayHeight = Math.min(16, Math.max(9, targets.length + 6));
+  const overlayHeight = Math.min(22, Math.max(9, targets.length + 8));
 
   return (
     <box
       style={{
         position: "absolute",
-        left: "28%",
-        top: "28%",
-        width: "44%",
+        left: DIALOG_LEFT,
+        top: DIALOG_TOP,
+        width: DIALOG_WIDTH,
         height: overlayHeight,
         border: true,
         borderStyle: "rounded",
@@ -146,7 +152,7 @@ export function DeleteConfirmOverlay({ targets }: DeleteConfirmOverlayProps) {
           </box>
         </scrollbox>
       )}
-      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1 }}>
+      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
         <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
           <span fg={DANGER}>{GLYPHS.enter}</span>
           {" confirm"}
@@ -162,31 +168,68 @@ export function DeleteConfirmOverlay({ targets }: DeleteConfirmOverlayProps) {
 
 // ── PortForwardOverlay ────────────────────────────────────────────────────────
 
+export interface PortForwardEntry {
+  remotePort: number;
+  suggestedLocalPort: number;
+  activeForward?: ActivePortForward | undefined;
+}
+
 export interface PortForwardOverlayProps {
   target: string;
-  suggestedLocalPort: number;
-  remotePort: number;
+  /** All ports declared on the resource, merged with active-forward status */
+  entries: PortForwardEntry[];
+  /** Index into entries that has keyboard focus */
+  selectedIndex: number;
+  /** Current value of the local-port input (for the selected inactive entry) */
   localPortValue: string;
   onChange: (value: string) => void;
 }
 
+export function buildPortForwardEntries(
+  portForwards: { localPort: number; remotePort: number }[],
+  activeForwards: ActivePortForward[],
+): PortForwardEntry[] {
+  const entries: PortForwardEntry[] = portForwards.map((pf) => ({
+    remotePort: pf.remotePort,
+    suggestedLocalPort: pf.localPort,
+    activeForward: activeForwards.find((af) => af.remotePort === pf.remotePort),
+  }));
+
+  // Append any active forwards whose remotePort is not already in portForwards
+  for (const af of activeForwards) {
+    if (!entries.some((e) => e.remotePort === af.remotePort)) {
+      entries.push({ remotePort: af.remotePort, suggestedLocalPort: af.localPort, activeForward: af });
+    }
+  }
+
+  return entries;
+}
+
 export function PortForwardOverlay({
   target,
-  suggestedLocalPort,
-  remotePort,
+  entries,
+  selectedIndex,
   localPortValue,
   onChange,
 }: PortForwardOverlayProps) {
   const palette = toneStyles("accent");
+  const selectedEntry = entries[selectedIndex];
+  const selectedIsActive = Boolean(selectedEntry?.activeForward);
+  const anyActive = entries.some((e) => e.activeForward);
+  const anyInactive = entries.some((e) => !e.activeForward);
+
+  // height: border(2) + padding(2) + title(1) + list rows(N) + input(4 if inactive selected) + gap(1) + hints(1)
+  const inputSection = selectedEntry && !selectedIsActive ? 4 : 0;
+  const overlayHeight = Math.min(26, 7 + entries.length + inputSection);
 
   return (
     <box
       style={{
         position: "absolute",
-        left: "28%",
-        top: "24%",
-        width: "44%",
-        height: 12,
+        left: DIALOG_LEFT,
+        top: DIALOG_TOP,
+        width: DIALOG_WIDTH,
+        height: overlayHeight,
         border: true,
         borderStyle: "rounded",
         borderColor: palette.border,
@@ -200,47 +243,94 @@ export function PortForwardOverlay({
         <span fg={KEY_HINT}>{GLYPHS.forward}</span>
         {`  ${target}`}
       </text>
-      <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-        {`Remote `}
-        <span fg={TEXT_PRIMARY}>{remotePort}</span>
-        {`  ${GLYPHS.sep}  Suggested local `}
-        <span fg={TEXT_PRIMARY}>{suggestedLocalPort}</span>
-      </text>
-      <box
-        style={{
-          border: true,
-          borderColor: PANEL_BORDER_ACTIVE,
-          borderStyle: "rounded",
-          backgroundColor: FILTER_BACKGROUND,
-          paddingLeft: 1,
-          paddingRight: 1,
-          marginTop: 1,
-          height: 3,
-          justifyContent: "center",
-          alignItems: "center",
-          flexDirection: "row",
-        }}
-      >
-        <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-          Local:
-        </text>
-        <input
-          focused
-          value={localPortValue}
-          placeholder={String(suggestedLocalPort)}
-          style={{ flexGrow: 1, marginLeft: 1 }}
-          onInput={onChange}
-          onChange={onChange}
-        />
+
+      <box style={{ flexDirection: "column", marginTop: 1 }}>
+        {entries.map((entry, index) => {
+          const selected = index === selectedIndex;
+          const fwd = entry.activeForward;
+          const fwdPalette = fwd
+            ? toneStyles(fwd.status === "ready" ? "success" : "warning")
+            : toneStyles("neutral");
+          const statusDot = fwd ? GLYPHS.dot : GLYPHS.dotEmpty;
+
+          return (
+            <text
+              key={entry.remotePort}
+              fg={selected ? TEXT_PRIMARY : TEXT_SUBTLE}
+              attributes={selected ? undefined : TextAttributes.DIM}
+            >
+              <span fg={selected ? palette.fg : "transparent"}>{GLYPHS.cursor}</span>
+              {" "}
+              <span fg={fwdPalette.fg}>{statusDot}</span>
+              {fwd
+                ? ` localhost:${fwd.localPort} → :${entry.remotePort}  `
+                : ` :${entry.remotePort}  `}
+              {fwd ? (
+                <span fg={fwdPalette.fg} attributes={TextAttributes.DIM}>
+                  {fwd.status}
+                </span>
+              ) : (
+                <span fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+                  {`→ local :${entry.suggestedLocalPort}`}
+                </span>
+              )}
+            </text>
+          );
+        })}
       </box>
-      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1 }}>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.enter}</span>
-          {" start"}
-        </text>
+
+      {selectedEntry && !selectedIsActive && (
+        <box
+          style={{
+            border: true,
+            borderColor: PANEL_BORDER_ACTIVE,
+            borderStyle: "rounded",
+            backgroundColor: FILTER_BACKGROUND,
+            paddingLeft: 1,
+            paddingRight: 1,
+            marginTop: 1,
+            height: 3,
+            justifyContent: "center",
+            alignItems: "center",
+            flexDirection: "row",
+          }}
+        >
+          <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+            Local:
+          </text>
+          <input
+            focused
+            value={localPortValue}
+            placeholder={String(selectedEntry.suggestedLocalPort)}
+            style={{ flexGrow: 1, marginLeft: 1 }}
+            onInput={onChange}
+            onChange={onChange}
+          />
+        </box>
+      )}
+
+      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
+        {anyInactive && (
+          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+            <span fg={KEY_HINT}>{GLYPHS.enter}</span>
+            {" start"}
+          </text>
+        )}
+        {anyActive && (
+          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+            <span fg={KEY_HINT}>{"X"}</span>
+            {" stop"}
+          </text>
+        )}
+        {entries.length > 1 && (
+          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+            <span fg={KEY_HINT}>{"↑↓"}</span>
+            {" navigate"}
+          </text>
+        )}
         <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
           <span fg={KEY_HINT}>{GLYPHS.esc}</span>
-          {" cancel"}
+          {" close"}
         </text>
       </box>
     </box>
@@ -248,6 +338,16 @@ export function PortForwardOverlay({
 }
 
 // ── LogsDialog ────────────────────────────────────────────────────────────────
+
+function logLineColor(line: string): string {
+  const lower = line.toLowerCase();
+  if (/\b(error|err|fatal|panic|critical)\b/.test(lower)) return toneStyles("danger").fg;
+  if (/\bwarn(?:ing)?\b/.test(lower)) return toneStyles("warning").fg;
+  if (/\binfo(?:rmation)?\b/.test(lower)) return toneStyles("info").fg;
+  if (/\bdebug\b/.test(lower)) return TEXT_SUBTLE;
+  if (/\btrace\b/.test(lower)) return YAML_COMMENT;
+  return TEXT_SUBTLE;
+}
 
 export interface LogsDialogProps {
   target?: string | undefined;
@@ -258,11 +358,7 @@ export interface LogsDialogProps {
 
 export function LogsDialog({ target, logsText, status, scrollRef }: LogsDialogProps) {
   const lines = logsText ? logsText.split("\n") : [];
-  const palette = toneStyles("neutral");
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ x: 0, y: Number.MAX_SAFE_INTEGER });
-  }, [logsText, status, target]);
+  const palette = toneStyles("info");
 
   return (
     <box
@@ -284,16 +380,7 @@ export function LogsDialog({ target, logsText, status, scrollRef }: LogsDialogPr
       }}
       title={`Logs  ${target ?? ""}`}
     >
-      <box style={{ flexDirection: "row", columnGap: 2, marginBottom: 1 }}>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          Streaming from latest line.
-        </text>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.esc}</span>
-          {" close"}
-        </text>
-      </box>
-      <scrollbox ref={scrollRef} style={{ flexGrow: 1 }}>
+      <scrollbox ref={scrollRef} style={{ flexGrow: 1 }} stickyScroll stickyStart="bottom">
         <box style={{ flexDirection: "column", width: "100%" }}>
           {status === "loading" ? (
             <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
@@ -306,13 +393,23 @@ export function LogsDialog({ target, logsText, status, scrollRef }: LogsDialogPr
             </text>
           ) : (
             lines.map((line, index) => (
-              <text key={`${index}:${line}`} fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+              <text key={`${index}:${line}`} fg={logLineColor(line)}>
                 {line}
               </text>
             ))
           )}
         </box>
       </scrollbox>
+      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
+        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+          <span fg={KEY_HINT}>{"↑↓"}</span>
+          {" scroll"}
+        </text>
+        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+          <span fg={KEY_HINT}>{GLYPHS.esc}</span>
+          {" close"}
+        </text>
+      </box>
     </box>
   );
 }
@@ -333,9 +430,9 @@ export function ScaleDialog({ target, currentReplicas, replicasValue, onChange }
     <box
       style={{
         position: "absolute",
-        left: "28%",
-        top: "30%",
-        width: "44%",
+        left: DIALOG_LEFT,
+        top: DIALOG_TOP,
+        width: DIALOG_WIDTH,
         height: 12,
         border: true,
         borderStyle: "rounded",
@@ -387,7 +484,7 @@ export function ScaleDialog({ target, currentReplicas, replicasValue, onChange }
           onChange={onChange}
         />
       </box>
-      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1 }}>
+      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
         <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
           <span fg={KEY_HINT}>{GLYPHS.enter}</span>
           {" scale"}

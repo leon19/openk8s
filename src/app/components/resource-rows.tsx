@@ -1,7 +1,7 @@
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useEffect, useRef } from "react";
 
-import { GLYPHS, ROW_SELECTED, ROW_SELECTED_ALT, TEXT_PRIMARY, TEXT_SUBTLE, toneStyles } from "../theme";
+import { GLYPHS, KEY_HINT, ROW_SELECTED, ROW_SELECTED_ALT, TEXT_PRIMARY, TEXT_SUBTLE, toneStyles } from "../theme";
 import { resourceEmptyState, statusTone } from "../utils";
 import type { LoadStatus, ResourceListItem } from "../../lib/k8s/k8s-contracts";
 
@@ -11,6 +11,8 @@ export interface ResourceRowsProps {
   selectedNames: string[];
   status: LoadStatus;
   filter: string;
+  /** Set of "kind:name" keys for resources with active port-forwards */
+  activeForwardKeys: ReadonlySet<string>;
   onSelect: (name?: string | undefined) => void;
   onToggleSelected: (name: string) => void;
   onActivate: () => void;
@@ -22,6 +24,7 @@ export function ResourceRows({
   selectedNames,
   status,
   filter,
+  activeForwardKeys,
   onSelect,
   onToggleSelected,
   onActivate,
@@ -58,6 +61,10 @@ export function ResourceRows({
             tone === "success" ? GLYPHS.dot :
             GLYPHS.dotEmpty;
 
+          const hasActiveForward = activeForwardKeys.has(
+            `${resource.ref.kind.toLowerCase()}:${resource.ref.name}`
+          );
+
           return (
             <box
               id={`resource:${resource.ref.name}`}
@@ -74,7 +81,7 @@ export function ResourceRows({
                 backgroundColor: selected ? ROW_SELECTED : marked ? ROW_SELECTED_ALT : undefined,
               }}
             >
-              {/* Name row: cursor ▶ + mark ◆/◇ + name */}
+              {/* Name row: cursor ▶ + mark ◆/◇ + name + optional forward icon */}
               <text fg={TEXT_PRIMARY} attributes={selected ? TextAttributes.BOLD : undefined}>
                 <span fg={selected ? palette.fg : "transparent"}>{GLYPHS.cursor}</span>
                 {" "}
@@ -88,10 +95,13 @@ export function ResourceRows({
                   {marked ? GLYPHS.marked : GLYPHS.unmarked}
                 </span>
                 {` ${resource.ref.name}`}
+                {hasActiveForward ? (
+                  <span fg={KEY_HINT}>{` ${GLYPHS.forward}`}</span>
+                ) : undefined}
               </text>
               {/* Status row: dot + status text + age + summary */}
               <text fg={palette.fg}>
-                {"   "}
+                {"     "}
                 <span fg={palette.fg}>{statusGlyph}</span>
                 {` ${resource.status}  ${resource.age}${resource.summary ? `  ${resource.summary}` : ""}`}
               </text>

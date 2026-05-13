@@ -46,6 +46,7 @@ import {
   PortForwardOverlay,
   ScaleDialog,
   SelectOverlay,
+  buildPortForwardEntries,
 } from "./components/overlays";
 import { PortForwardsTray } from "./components/port-forwards-tray";
 import { NotificationTray } from "./components/notification-tray";
@@ -187,6 +188,11 @@ export function App() {
     [selectedResources, visibleSelectedResource],
   );
 
+  const activeForwardKeys = useMemo(
+    () => new Set(state.activePortForwards.map((f) => `${f.ref.kind.toLowerCase()}:${f.ref.name}`)),
+    [state.activePortForwards],
+  );
+
   const footerPalette = toneStyles("neutral");
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -202,14 +208,26 @@ export function App() {
     child.kill("SIGINT");
   };
 
-  const openPortForwardOverlay = (portForward: ResourceDetail["portForward"]): void => {
-    if (!portForward) {
-      return;
-    }
-
-    setPortForwardLocalPort(String(portForward.localPort));
+  const openPortForwardOverlay = (): void => {
+    const portForwards = activeDetail?.portForwards ?? [];
+    const firstInactive = portForwards.find(
+      (pf) => !selectedResourcePortForwards.some((af) => af.remotePort === pf.remotePort),
+    );
+    setPortForwardLocalPort(String((firstInactive ?? portForwards[0])?.localPort ?? ""));
+    setOverlayIndex(0);
     dispatch({ type: "setOverlay", overlay: "port-forward" });
   };
+
+  const toast = useCallback((tone: import("../lib/k8s/k8s-contracts").NotificationTone, message: string): void => {
+    const id = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    dispatch({ type: "pushNotification", notification: { id, tone, message } });
+    dispatch({ type: "setStatusMessage", message });
+    const timer = setTimeout(() => {
+      notificationTimersRef.current.delete(id);
+      dispatch({ type: "dismissNotification", id });
+    }, 2_500);
+    notificationTimersRef.current.set(id, timer);
+  }, []);
 
   const copyToClipboard = useCallback((text: string, label?: string): void => {
     let cmd: string;
@@ -240,35 +258,17 @@ export function App() {
       });
       child.on("close", (code) => {
         if (code === 0) {
-          const id = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          dispatch({ type: "pushNotification", notification: { id, tone: "success", message: toastMessage } });
-          dispatch({ type: "setStatusMessage", message: toastMessage });
-          const timer = setTimeout(() => {
-            notificationTimersRef.current.delete(id);
-            dispatch({ type: "dismissNotification", id });
-          }, 2_500);
-          notificationTimersRef.current.set(id, timer);
+          toast("success", toastMessage);
         }
       });
     } catch {
       dispatch({ type: "setStatusMessage", message: `Copy failed — is ${cmd} installed?` });
     }
-  }, []);
+  }, [toast]);
 
   const toastError = useCallback((error: unknown): void => {
-    const parsed = loadError(error);
-    const id = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-
-    dispatch({ type: "pushNotification", notification: { id, tone: "danger", message: parsed.message } });
-    dispatch({ type: "setStatusMessage", message: parsed.message });
-
-    const timer = setTimeout(() => {
-      notificationTimersRef.current.delete(id);
-      dispatch({ type: "dismissNotification", id });
-    }, 2_500);
-
-    notificationTimersRef.current.set(id, timer);
-  }, []);
+    toast("danger", loadError(error).message);
+  }, [toast]);
 
   const handleToggleReveal = useCallback(
     (id: string): void => {
@@ -858,17 +858,45 @@ export function App() {
       return;
     }
 
-    // Port-forward overlay: only Enter is actionable, everything else is swallowed
+    // Port-forward overlay: ESC closes; Up/Down navigate port list; Enter starts; X stops
     if (state.overlay === "port-forward") {
-      if (key.name === "return" && activeResourceRef && selectedKind && state.activeContext && activeDetail?.portForward) {
-        const localPort = parseLocalPort(portForwardLocalPort) ?? activeDetail.portForward.localPort;
+      if (key.name === "escape") {
+        dispatch({ type: "setOverlay", overlay: undefined });
+        return;
+      }
+      const pfEntries = buildPortForwardEntries(activeDetail?.portForwards ?? [], selectedResourcePortForwards);
+      if (key.name === "up" || key.name === "k") {
+        const newIndex = Math.max(0, overlayIndex - 1);
+        setOverlayIndex(newIndex);
+        const entry = pfEntries[newIndex];
+        if (entry && !entry.activeForward) {
+          setPortForwardLocalPort(String(entry.suggestedLocalPort));
+        }
+        return;
+      }
+      if (key.name === "down" || key.name === "j") {
+        const newIndex = Math.min(Math.max(0, pfEntries.length - 1), overlayIndex + 1);
+        setOverlayIndex(newIndex);
+        const entry = pfEntries[newIndex];
+        if (entry && !entry.activeForward) {
+          setPortForwardLocalPort(String(entry.suggestedLocalPort));
+        }
+        return;
+      }
+      const selectedEntry = pfEntries[overlayIndex];
+      if (key.name === "x" && selectedEntry?.activeForward) {
+        stopPortForward(selectedEntry.activeForward.id);
+        return;
+      }
+      if (key.name === "return" && activeResourceRef && selectedKind && state.activeContext && selectedEntry && !selectedEntry.activeForward) {
+        const localPort = parseLocalPort(portForwardLocalPort) ?? selectedEntry.suggestedLocalPort;
         startPortForward({
           context: state.activeContext,
           namespace: state.activeNamespace,
           target: activeResourceRef,
           namespaced: selectedKind.namespaced,
           localPort,
-          remotePort: activeDetail.portForward.remotePort,
+          remotePort: selectedEntry.remotePort,
         });
       }
       return;
@@ -913,6 +941,19 @@ export function App() {
     if (key.name === "escape") {
       if (state.overlay) {
         dispatch({ type: "setOverlay", overlay: undefined });
+      }
+      return;
+    }
+
+    // Logs overlay: ESC is handled above; up/down/j/k scroll the log view; all other keys swallowed
+    if (state.overlay === "logs") {
+      if (key.name === "up" || key.name === "k") {
+        logsScrollRef.current?.scrollBy(-3);
+        return;
+      }
+      if (key.name === "down" || key.name === "j") {
+        logsScrollRef.current?.scrollBy(3);
+        return;
       }
       return;
     }
@@ -1053,6 +1094,10 @@ export function App() {
 
     if (key.name === "l") {
       if (activeResourceRef) {
+        if (activeResourceRef.kind.toLowerCase() === "helmreleases") {
+          dispatch({ type: "setStatusMessage", message: "Logs not supported for Helm releases" });
+          return;
+        }
         dispatch({ type: "setOverlay", overlay: "logs" });
         dispatch({
           type: "setStatusMessage",
@@ -1062,8 +1107,8 @@ export function App() {
       return;
     }
 
-    if (key.name === "f" && activeResourceRef && selectedKind && state.activeContext && activeDetail?.portForward) {
-      openPortForwardOverlay(activeDetail.portForward);
+    if (key.name === "f" && activeResourceRef && selectedKind && state.activeContext && ((activeDetail?.portForwards?.length ?? 0) > 0 || selectedResourcePortForwards.length > 0)) {
+      openPortForwardOverlay();
       return;
     }
 
@@ -1078,6 +1123,10 @@ export function App() {
     }
 
     if (key.name === "x" && activeResourceRef && selectedKind && state.activeContext) {
+      if (activeResourceRef.kind.toLowerCase() === "helmreleases") {
+        dispatch({ type: "setStatusMessage", message: "Shell not supported for Helm releases" });
+        return;
+      }
       dispatch({ type: "setStatusMessage", message: `Opening shell in ${statusLine({ ref: activeResourceRef })}` });
       dispatch({ type: "setError", error: undefined });
       renderer.suspend();
@@ -1109,29 +1158,33 @@ export function App() {
       return;
     }
 
-    // Shift+R → rollout restart (direct, no overlay)
-    if (key.shift && key.name === "r" && activeResourceRef && selectedKind && state.activeContext && kubectl.canRolloutRestart(activeResourceRef)) {
-      const context = state.activeContext;
-      const namespace = state.activeNamespace;
-      const namespaced = selectedKind.namespaced;
-      const target = activeResourceRef;
+    // Shift+R → rollout restart (direct, no overlay); always captured to provide feedback
+    if (key.shift && key.name === "r") {
+      if (activeResourceRef && selectedKind && state.activeContext && kubectl.canRolloutRestart(activeResourceRef)) {
+        const context = state.activeContext;
+        const namespace = state.activeNamespace;
+        const namespaced = selectedKind.namespaced;
+        const target = activeResourceRef;
 
-      dispatch({ type: "setStatusMessage", message: `Restarting ${statusLine({ ref: target })}` });
-      dispatch({ type: "setError", error: undefined });
+        dispatch({ type: "setStatusMessage", message: `Restarting ${statusLine({ ref: target })}` });
+        dispatch({ type: "setError", error: undefined });
 
-      void kubectl
-        .rolloutRestart({ context, namespace, resourceRef: target, namespaced })
-        .then(() => {
-          dispatch({ type: "setStatusMessage", message: `Restarted ${statusLine({ ref: target })}` });
-          setManualRefreshNonce((current) => current + 1);
-        })
-        .catch((error: unknown) => {
-          toastError(error);
-          dispatch({
-            type: "setStatusMessage",
-            message: `Rollout restart failed for ${statusLine({ ref: target })}`,
+        void kubectl
+          .rolloutRestart({ context, namespace, resourceRef: target, namespaced })
+          .then(() => {
+            dispatch({ type: "setStatusMessage", message: `Restarted ${statusLine({ ref: target })}` });
+            setManualRefreshNonce((current) => current + 1);
+          })
+          .catch((error: unknown) => {
+            toastError(error);
+            dispatch({
+              type: "setStatusMessage",
+              message: `Rollout restart failed for ${statusLine({ ref: target })}`,
+            });
           });
-        });
+      } else {
+        dispatch({ type: "setStatusMessage", message: "Rollout restart not supported for this resource" });
+      }
       return;
     }
 
@@ -1399,6 +1452,7 @@ export function App() {
             selectedNames={state.selectedResourceNames}
             status={state.resourcesStatus}
             filter={state.resourceFilter}
+            activeForwardKeys={activeForwardKeys}
             onActivate={() => dispatch({ type: "setActivePane", pane: "resources" })}
             onSelect={(name) => dispatch({ type: "setSelectedResourceName", name })}
             onToggleSelected={(name) => dispatch({ type: "toggleSelectedResource", name })}
@@ -1472,11 +1526,11 @@ export function App() {
             status={state.logsStatus}
             scrollRef={logsScrollRef}
           />
-        ) : state.overlay === "port-forward" && activeResourceRef && activeDetail?.portForward ? (
+        ) : state.overlay === "port-forward" && activeResourceRef ? (
           <PortForwardOverlay
             target={statusLine({ ref: activeResourceRef })}
-            suggestedLocalPort={activeDetail.portForward.localPort}
-            remotePort={activeDetail.portForward.remotePort}
+            entries={buildPortForwardEntries(activeDetail?.portForwards ?? [], selectedResourcePortForwards)}
+            selectedIndex={overlayIndex}
             localPortValue={portForwardLocalPort}
             onChange={setPortForwardLocalPort}
           />

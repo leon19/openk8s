@@ -40,7 +40,7 @@ export function buildResourceDetail(options: BuildResourceDetailOptions): Resour
     summarySections,
     yaml: options.yaml,
     replicas: overview.replicas,
-    portForward,
+    portForwards: portForward.length > 0 ? portForward : undefined,
   };
 }
 
@@ -183,34 +183,30 @@ function extractContainerPorts(specValue: unknown): number[] {
   return [...new Set(ports)];
 }
 
-function buildPortForward(options: BuildPortForwardOptions): ResourcePortForward | undefined {
+function buildPortForward(options: BuildPortForwardOptions): ResourcePortForward[] {
   const kindName = options.resource.kind ?? options.resourceKind?.name ?? "unknown";
 
   if (!supportsDirectPortForward(kindName)) {
-    return undefined;
+    return [];
   }
 
   const spec = options.resource.spec ?? {};
-  let remotePort: number | undefined;
+  let remotePorts: number[];
 
   if (["service", "services"].includes(normalizeKind(kindName))) {
-    remotePort = asArray(spec.ports)
+    remotePorts = asArray(spec.ports)
       .map((port) => asPort(asRecord(port)?.port))
-      .find((port): port is number => port !== undefined);
+      .filter((port): port is number => port !== undefined);
   } else if (isPodKind(kindName)) {
-    remotePort = extractContainerPorts(spec)[0];
+    remotePorts = extractContainerPorts(spec);
   } else {
-    remotePort = extractContainerPorts(asRecord(spec.template)?.spec)[0];
+    remotePorts = extractContainerPorts(asRecord(spec.template)?.spec);
   }
 
-  if (!remotePort) {
-    return undefined;
-  }
-
-  return {
+  return remotePorts.map((remotePort) => ({
     localPort: suggestedLocalPort(remotePort),
     remotePort,
-  };
+  }));
 }
 
 function formatContainerState(value: unknown): string {
