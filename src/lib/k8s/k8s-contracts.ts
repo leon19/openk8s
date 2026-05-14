@@ -1,8 +1,8 @@
 export type PaneId = "clusters" | "resources" | "inspector";
 
-export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs" | "scale" | "container-picker";
+export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs" | "scale" | "container-picker" | "helm-rollback";
 
-export type InspectorTab = "summary" | "yaml" | "events";
+export type InspectorTab = "summary" | "yaml" | "events" | "describe";
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
@@ -71,9 +71,11 @@ export interface ResourceDetail {
   summaryLines: string[];
   summarySections: ResourceDetailSection[];
   yaml: string;
+  describe?: string | undefined;
   replicas?: number | undefined;
   portForwards?: ResourcePortForward[] | undefined;
   containers?: string[] | undefined;
+  helmChart?: string | undefined;
 }
 
 export interface EventItem {
@@ -144,4 +146,7 @@ export interface AppState {
   revealedSecretValues: Record<string, string>;
   activePortForwards: ActivePortForward[];
   notifications: Notification[];
+  podMetrics: Record<string, { cpu: string; memory: string }>;
+  nodeMetrics: Record<string, { cpu: string; memory: string; cpuPct: number; memPct: number }>;
+  helmRollbackRevision: string;
 }

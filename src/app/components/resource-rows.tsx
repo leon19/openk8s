@@ -5,6 +5,18 @@ import { GLYPHS, KEY_HINT, ROW_SELECTED, ROW_SELECTED_ALT, TEXT_PRIMARY, TEXT_SU
 import { resourceEmptyState, statusTone } from "../utils";
 import type { LoadStatus, ResourceListItem } from "../../lib/k8s/k8s-contracts";
 
+export interface PodMetricEntry {
+  cpu: string;
+  memory: string;
+}
+
+export interface NodeMetricEntry {
+  cpu: string;
+  memory: string;
+  cpuPct: number;
+  memPct: number;
+}
+
 export interface ResourceRowsProps {
   resources: ResourceListItem[];
   selectedName?: string | undefined;
@@ -13,6 +25,8 @@ export interface ResourceRowsProps {
   filter: string;
   /** Set of "kind:name" keys for resources with active port-forwards */
   activeForwardKeys: ReadonlySet<string>;
+  podMetrics?: Record<string, PodMetricEntry> | undefined;
+  nodeMetrics?: Record<string, NodeMetricEntry> | undefined;
   onSelect: (name?: string | undefined) => void;
   onToggleSelected: (name: string) => void;
   onActivate: () => void;
@@ -25,6 +39,8 @@ export function ResourceRows({
   status,
   filter,
   activeForwardKeys,
+  podMetrics,
+  nodeMetrics,
   onSelect,
   onToggleSelected,
   onActivate,
@@ -65,6 +81,21 @@ export function ResourceRows({
             `${resource.ref.kind.toLowerCase()}:${resource.ref.name}`
           );
 
+          // Metrics suffix
+          const kind = resource.ref.kind.toLowerCase();
+          const pm = podMetrics?.[resource.ref.name];
+          const nm = nodeMetrics?.[resource.ref.name];
+          let metricsSuffix = "";
+          if (pm) {
+            metricsSuffix = `  cpu ${pm.cpu}  mem ${pm.memory}`;
+          } else if (nm) {
+            const cpuTone = nm.cpuPct > 85 ? "danger" : nm.cpuPct > 60 ? "warning" : "success";
+            const memTone = nm.memPct > 85 ? "danger" : nm.memPct > 60 ? "warning" : "success";
+            void cpuTone; void memTone; // used in JSX below
+            metricsSuffix = `  cpu ${nm.cpu} (${nm.cpuPct}%)  mem ${nm.memory} (${nm.memPct}%)`;
+          }
+          void kind;
+
           return (
             <box
               id={`resource:${resource.ref.name}`}
@@ -103,7 +134,7 @@ export function ResourceRows({
               <text fg={palette.fg}>
                 {"     "}
                 <span fg={palette.fg}>{statusGlyph}</span>
-                {` ${resource.status}  ${resource.age}${resource.summary ? `  ${resource.summary}` : ""}`}
+                {` ${resource.status}  ${resource.age}${resource.summary ? `  ${resource.summary}` : ""}${metricsSuffix}`}
               </text>
             </box>
           );

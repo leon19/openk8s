@@ -161,14 +161,14 @@ export function statusTone(status: string): Tone {
   const normalized = status.toLowerCase();
 
   if (
-    ["fail", "error", "backoff", "crash", "evicted", "terminated", "stopped"].some((value) =>
+    ["fail", "error", "backoff", "crash", "evicted", "terminated", "stopped", "notready"].some((value) =>
       normalized.includes(value),
     )
   ) {
     return "danger";
   }
 
-  if (["pending", "init", "terminating", "notready"].some((value) => normalized.includes(value))) {
+  if (["pending", "init", "terminating", "warning", "pressure"].some((value) => normalized.includes(value))) {
     return "warning";
   }
 

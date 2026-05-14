@@ -23,11 +23,30 @@ export interface KubernetesResource {
 
 export function buildResourceDetail(options: BuildResourceDetailOptions): ResourceDetail {
   const kindName = options.resource.kind ?? options.resourceKind?.name ?? "unknown";
+  const normalizedKind = kindName.trim().toLowerCase();
   const overview = buildOverviewSection({ resource: options.resource, resourceKind: options.resourceKind });
-  const summarySections = [
-    overview.section,
-    ...(isPodKind(kindName) ? buildPodSections({ resource: options.resource }) : []),
-  ];
+
+  let additionalSections: ResourceDetailSection[] = [];
+
+  if (isPodKind(kindName)) {
+    additionalSections = buildPodSections({ resource: options.resource });
+  } else if (normalizedKind === "horizontalpodautoscaler") {
+    additionalSections = buildHpaSections({ resource: options.resource });
+  } else if (normalizedKind === "cronjob") {
+    additionalSections = buildCronJobSections({ resource: options.resource });
+  } else if (normalizedKind === "node") {
+    additionalSections = buildNodeSections({ resource: options.resource });
+  } else if (normalizedKind === "event" || normalizedKind === "events") {
+    additionalSections = buildEventSections({ resource: options.resource });
+  } else if (normalizedKind === "role" || normalizedKind === "clusterrole") {
+    additionalSections = buildRoleSections({ resource: options.resource });
+  } else if (normalizedKind === "rolebinding" || normalizedKind === "clusterrolebinding") {
+    additionalSections = buildRoleBindingSections({ resource: options.resource });
+  } else if (normalizedKind === "serviceaccount") {
+    additionalSections = buildServiceAccountSections({ resource: options.resource });
+  }
+
+  const summarySections = [overview.section, ...additionalSections];
   const portForward = buildPortForward({ resource: options.resource, resourceKind: options.resourceKind });
   const containers = isPodKind(kindName) ? extractContainerNames(options.resource.spec) : undefined;
 
@@ -40,6 +59,7 @@ export function buildResourceDetail(options: BuildResourceDetailOptions): Resour
     summaryLines: flattenSections(summarySections),
     summarySections,
     yaml: options.yaml,
+    describe: options.describe,
     replicas: overview.replicas,
     portForwards: portForward.length > 0 ? portForward : undefined,
     containers: containers && containers.length > 0 ? containers : undefined,
@@ -50,6 +70,7 @@ export interface BuildResourceDetailOptions {
   resourceKind?: ResourceKind | undefined;
   resource: KubernetesResource;
   yaml: string;
+  describe?: string | undefined;
 }
 
 interface BuildOverviewSectionOptions {
@@ -590,5 +611,214 @@ function buildPodSections(options: BuildPodSectionsOptions): ResourceDetailSecti
     { title: "Probes", lines: probeLines.length > 0 ? probeLines : ["No probes configured"] },
     { title: "Conditions", lines: conditionLines.length > 0 ? conditionLines : ["No conditions reported"] },
     { title: "Volumes", lines: volumeLines.length > 0 ? volumeLines : ["No volumes"] },
+  ];
+}
+
+// ── Event sections ────────────────────────────────────────────────────────────
+
+interface BuildEventSectionsOptions {
+  resource: KubernetesResource;
+}
+
+function buildEventSections(options: BuildEventSectionsOptions): ResourceDetailSection[] {
+  const raw = options.resource as unknown as Record<string, unknown>;
+  const involvedObject = (raw.involvedObject ?? {}) as Record<string, unknown>;
+  const source = (raw.source ?? {}) as Record<string, unknown>;
+
+  const lines = [
+    `type: ${String(raw.type ?? "-")}`,
+    `reason: ${String(raw.reason ?? "-")}`,
+    `message: ${String(raw.message ?? "-")}`,
+    `count: ${String(raw.count ?? "-")}`,
+    `firstTimestamp: ${String(raw.firstTimestamp ?? "-")}`,
+    `lastTimestamp: ${String(raw.lastTimestamp ?? "-")}`,
+    `source: ${String(source.component ?? raw.reportingComponent ?? "-")}`,
+    `involvedObject: ${String(involvedObject.kind ?? "-")}/${String(involvedObject.name ?? "-")}  ns: ${String(involvedObject.namespace ?? "-")}`,
+  ];
+
+  return [{ title: "Event", lines }];
+}
+
+// ── HPA sections ─────────────────────────────────────────────────────────────
+
+interface BuildHpaSectionsOptions {
+  resource: KubernetesResource;
+}
+
+function buildHpaSections(options: BuildHpaSectionsOptions): ResourceDetailSection[] {
+  const spec = options.resource.spec ?? {};
+  const status = options.resource.status ?? {};
+
+  const scaleTargetRef = (spec.scaleTargetRef ?? {}) as Record<string, unknown>;
+  const lines = [
+    `scaleTargetRef: ${String(scaleTargetRef.kind ?? "-")}/${String(scaleTargetRef.name ?? "-")}`,
+    `minReplicas: ${String(spec.minReplicas ?? "-")}`,
+    `maxReplicas: ${String(spec.maxReplicas ?? "-")}`,
+    `currentReplicas: ${String(status.currentReplicas ?? "-")}`,
+    `desiredReplicas: ${String(status.desiredReplicas ?? "-")}`,
+  ];
+
+  const conditions = asArray(status.conditions)
+    .map((c) => asRecord(c))
+    .filter((c): c is Record<string, unknown> => c !== undefined)
+    .map((c) => `${asString(c.type) ?? "Condition"}: ${asString(c.status) ?? "-"} — ${asString(c.message) ?? ""}`);
+
+  const metrics = asArray(status.currentMetrics)
+    .map((m) => asRecord(m))
+    .filter((m): m is Record<string, unknown> => m !== undefined)
+    .map((m) => {
+      const type = asString(m.type) ?? "metric";
+      const resource = asRecord(m.resource);
+      if (resource) {
+        const current = asRecord(resource.current);
+        return `${type}/${String(resource.name ?? "-")}: ${String(current?.averageUtilization ?? current?.averageValue ?? "-")}`;
+      }
+      return type;
+    });
+
+  return [
+    { title: "HPA", lines },
+    ...(conditions.length > 0 ? [{ title: "Conditions", lines: conditions }] : []),
+    ...(metrics.length > 0 ? [{ title: "Current Metrics", lines: metrics }] : []),
+  ];
+}
+
+// ── CronJob sections ──────────────────────────────────────────────────────────
+
+interface BuildCronJobSectionsOptions {
+  resource: KubernetesResource;
+}
+
+function buildCronJobSections(options: BuildCronJobSectionsOptions): ResourceDetailSection[] {
+  const spec = options.resource.spec ?? {};
+  const status = options.resource.status ?? {};
+
+  const activeJobs = asArray(status.active).map((j) => {
+    const ref = asRecord(j);
+    return ref ? `${String(ref.kind ?? "Job")}/${String(ref.name ?? "-")}` : "-";
+  });
+
+  const lines = [
+    `schedule: ${asString(spec.schedule) ?? "-"}`,
+    `suspend: ${String(asBoolean(spec.suspend) ?? false)}`,
+    `lastScheduleTime: ${asString(status.lastScheduleTime as unknown) ?? "-"}`,
+    `concurrencyPolicy: ${asString(spec.concurrencyPolicy) ?? "-"}`,
+    `successfulJobsHistoryLimit: ${String(asNumber(spec.successfulJobsHistoryLimit) ?? "-")}`,
+    `failedJobsHistoryLimit: ${String(asNumber(spec.failedJobsHistoryLimit) ?? "-")}`,
+    ...(activeJobs.length > 0 ? [`active: ${activeJobs.join(", ")}`] : []),
+  ];
+
+  return [{ title: "CronJob", lines }];
+}
+
+// ── Node sections ─────────────────────────────────────────────────────────────
+
+interface BuildNodeSectionsOptions {
+  resource: KubernetesResource;
+}
+
+function buildNodeSections(options: BuildNodeSectionsOptions): ResourceDetailSection[] {
+  const status = options.resource.status ?? {};
+  const raw = options.resource as unknown as Record<string, unknown>;
+
+  const nodeInfo = (status.nodeInfo ?? {}) as Record<string, unknown>;
+  const capacity = (status.capacity ?? {}) as Record<string, unknown>;
+  const allocatable = (status.allocatable ?? {}) as Record<string, unknown>;
+
+  const infoLines = [
+    `kubeletVersion: ${String(nodeInfo.kubeletVersion ?? "-")}`,
+    `containerRuntime: ${String(nodeInfo.containerRuntimeVersion ?? "-")}`,
+    `osImage: ${String(nodeInfo.osImage ?? "-")}`,
+    `architecture: ${String(nodeInfo.architecture ?? "-")}`,
+  ];
+
+  const capacityLines = Object.entries(capacity).map(([k, v]) => {
+    const alloc = allocatable[k];
+    return alloc !== undefined ? `${k}: ${String(v)} (allocatable: ${String(alloc)})` : `${k}: ${String(v)}`;
+  });
+
+  const conditions = asArray(status.conditions)
+    .map((c) => asRecord(c))
+    .filter((c): c is Record<string, unknown> => c !== undefined)
+    .map((c) => `${asString(c.type) ?? "Condition"}: ${asString(c.status) ?? "-"}  ${asString(c.reason) ?? ""}`);
+
+  const taints = asArray((raw.spec as Record<string, unknown> | undefined)?.taints)
+    .map((t) => asRecord(t))
+    .filter((t): t is Record<string, unknown> => t !== undefined)
+    .map((t) => `${asString(t.key) ?? "key"}:${asString(t.effect) ?? "NoSchedule"}${t.value ? `=${String(t.value)}` : ""}`);
+
+  return [
+    { title: "Node Info", lines: infoLines },
+    ...(capacityLines.length > 0 ? [{ title: "Capacity / Allocatable", lines: capacityLines }] : []),
+    ...(conditions.length > 0 ? [{ title: "Conditions", lines: conditions }] : []),
+    ...(taints.length > 0 ? [{ title: "Taints", lines: taints }] : []),
+  ];
+}
+
+// ── RBAC sections ─────────────────────────────────────────────────────────────
+
+interface BuildRoleSectionsOptions {
+  resource: KubernetesResource;
+}
+
+function buildRoleSections(options: BuildRoleSectionsOptions): ResourceDetailSection[] {
+  const raw = options.resource as unknown as Record<string, unknown>;
+  const rules = asArray(raw.rules)
+    .map((r) => asRecord(r))
+    .filter((r): r is Record<string, unknown> => r !== undefined)
+    .map((r) => {
+      const verbs = asArray(r.verbs).map((v) => String(v)).join(",");
+      const resources = asArray(r.resources).map((res) => String(res)).join(",");
+      const apiGroups = asArray(r.apiGroups).map((g) => String(g) || '""').join(",");
+      return `[${apiGroups}] ${resources}: ${verbs}`;
+    });
+
+  return [{ title: "Rules", lines: rules.length > 0 ? rules : ["No rules"] }];
+}
+
+interface BuildRoleBindingSectionsOptions {
+  resource: KubernetesResource;
+}
+
+function buildRoleBindingSections(options: BuildRoleBindingSectionsOptions): ResourceDetailSection[] {
+  const raw = options.resource as unknown as Record<string, unknown>;
+  const roleRef = asRecord(raw.roleRef);
+  const refLines = roleRef
+    ? [`${asString(roleRef.kind) ?? "-"} / ${asString(roleRef.name) ?? "-"}`]
+    : ["No roleRef"];
+
+  const subjects = asArray(raw.subjects)
+    .map((s) => asRecord(s))
+    .filter((s): s is Record<string, unknown> => s !== undefined)
+    .map((s) => {
+      const ns = asString(s.namespace);
+      return `${asString(s.kind) ?? "-"}  ${ns ? `${ns}/` : ""}${asString(s.name) ?? "-"}`;
+    });
+
+  return [
+    { title: "RoleRef", lines: refLines },
+    { title: "Subjects", lines: subjects.length > 0 ? subjects : ["No subjects"] },
+  ];
+}
+
+interface BuildServiceAccountSectionsOptions {
+  resource: KubernetesResource;
+}
+
+function buildServiceAccountSections(options: BuildServiceAccountSectionsOptions): ResourceDetailSection[] {
+  const raw = options.resource as unknown as Record<string, unknown>;
+  const secrets = asArray(raw.secrets)
+    .map((s) => asRecord(s))
+    .filter((s): s is Record<string, unknown> => s !== undefined)
+    .map((s) => asString(s.name) ?? "-");
+
+  const imagePullSecrets = asArray(raw.imagePullSecrets)
+    .map((s) => asRecord(s))
+    .filter((s): s is Record<string, unknown> => s !== undefined)
+    .map((s) => asString(s.name) ?? "-");
+
+  return [
+    { title: "Secrets", lines: secrets.length > 0 ? secrets : ["None"] },
+    ...(imagePullSecrets.length > 0 ? [{ title: "Image Pull Secrets", lines: imagePullSecrets }] : []),
   ];
 }

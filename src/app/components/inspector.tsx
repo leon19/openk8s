@@ -20,6 +20,7 @@ export const INSPECTOR_TABS: Array<{ id: InspectorTab; label: string; hotkey: st
   { id: "summary", label: "Summary", hotkey: "s" },
   { id: "yaml", label: "YAML", hotkey: "y" },
   { id: "events", label: "Events", hotkey: "v" },
+  { id: "describe", label: "Describe", hotkey: "i" },
 ];
 
 interface YamlToken {
@@ -27,8 +28,49 @@ interface YamlToken {
   fg: string;
 }
 
-function tokenizeYamlLine(line: string): YamlToken[] {
+function tokenizeDescribeLine(line: string): YamlToken[] {
   if (!line.trim()) {
+    return [{ text: line || " ", fg: TEXT_SUBTLE }];
+  }
+
+  // Section header lines (e.g. "Name:", "Labels:", or "Events:")
+  if (/^[A-Z][A-Za-z ]+:/.test(line.trimStart()) && !line.startsWith(" ")) {
+    const colonIdx = line.indexOf(":");
+    const key = line.slice(0, colonIdx);
+    const rest = line.slice(colonIdx + 1);
+    return [
+      { text: key, fg: YAML_KEY },
+      { text: ":", fg: TEXT_SUBTLE },
+      { text: rest, fg: YAML_VALUE },
+    ];
+  }
+
+  // Indented key: value lines
+  const colonSpaceIdx = line.indexOf(":  ");
+  if (colonSpaceIdx > 0) {
+    const key = line.slice(0, colonSpaceIdx);
+    const value = line.slice(colonSpaceIdx + 1);
+    return [
+      { text: key, fg: TEXT_SUBTLE },
+      { text: value, fg: YAML_VALUE },
+    ];
+  }
+
+  const colonIdx = line.indexOf(":");
+  if (colonIdx > 0 && colonIdx < line.length - 1) {
+    const key = line.slice(0, colonIdx);
+    const value = line.slice(colonIdx + 1);
+    return [
+      { text: key, fg: TEXT_SUBTLE },
+      { text: ":", fg: TEXT_SUBTLE },
+      { text: value, fg: YAML_VALUE },
+    ];
+  }
+
+  return [{ text: line, fg: TEXT_SUBTLE }];
+}
+
+function tokenizeYamlLine(line: string): YamlToken[] {  if (!line.trim()) {
     return [{ text: line || " ", fg: TEXT_SUBTLE }];
   }
 
@@ -189,6 +231,44 @@ export function InspectorBody({
           ) : (
             <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
               No YAML available
+            </text>
+          )}
+        </box>
+      </scrollbox>
+    );
+  }
+
+  // Describe tab — raw kubectl describe output with light colorization
+  if (activeTab === "describe") {
+    return (
+      <scrollbox
+        focused={active}
+        scrollX
+        horizontalScrollbarOptions={{ showArrows: false }}
+        onMouseDown={onActivate}
+        flexGrow={1}
+      >
+        <box style={{ flexDirection: "column", paddingRight: 1 }}>
+          {detail?.describe ? (
+            detail.describe.split("\n").map((line, index) => {
+              const tokens = tokenizeDescribeLine(line);
+              return (
+                <box key={`${index}:${line}`} style={{ flexDirection: "row" }}>
+                  {tokens.map((token, tokenIndex) => (
+                    <text key={tokenIndex} fg={token.fg} wrapMode="none">
+                      {token.text}
+                    </text>
+                  ))}
+                </box>
+              );
+            })
+          ) : detailStatus === "loading" ? (
+            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+              Loading describe output...
+            </text>
+          ) : (
+            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+              No describe output available
             </text>
           )}
         </box>

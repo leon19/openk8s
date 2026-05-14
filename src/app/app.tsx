@@ -1,6 +1,7 @@
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import { spawn } from "node:child_process";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { DEFAULT_NAMESPACE, initialState, reducer } from "./app-state";
@@ -42,6 +43,7 @@ import { KindRows } from "./components/kind-rows";
 import { ResourceRows } from "./components/resource-rows";
 import {
   DeleteConfirmOverlay,
+  HelmRollbackOverlay,
   LogsDialog,
   type LogsDialogActions,
   PortForwardOverlay,
@@ -80,6 +82,7 @@ const OVERLAY_TITLES: Record<OverlayId, string> = {
   logs: "Logs",
   scale: "Scale",
   "container-picker": "Select Container",
+  "helm-rollback": "Helm Rollback",
 };
 
 export function App() {
@@ -121,6 +124,7 @@ export function App() {
 
   const clusterPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: 30_000 });
   const viewPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: 5_000 });
+  const metricsPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: 15_000 });
 
   const selectedKind = useMemo(
     () => state.resourceKinds.find((kind) => kind.name === state.selectedKind),
@@ -768,6 +772,26 @@ export function App() {
     };
   }, [activeResourceRef, selectedKind, state.activeContext, state.activeNamespace, state.inspectorTab, viewPollTick, manualRefreshNonce]);
 
+  // Poll pod metrics when viewing pods (silent degradation on error)
+  useEffect(() => {
+    const context = state.activeContext;
+    if (!context || state.selectedKind !== "pods") return;
+    void kubectl
+      .getPodMetrics({ context, namespace: state.activeNamespace })
+      .then((metrics) => dispatch({ type: "setPodMetrics", metrics }))
+      .catch(() => {/* metrics-server absent — silent degradation */});
+  }, [state.activeContext, state.activeNamespace, state.selectedKind, metricsPollTick]);
+
+  // Poll node metrics when viewing nodes (silent degradation on error)
+  useEffect(() => {
+    const context = state.activeContext;
+    if (!context || state.selectedKind !== "nodes") return;
+    void kubectl
+      .getNodeMetrics({ context })
+      .then((metrics) => dispatch({ type: "setNodeMetrics", metrics }))
+      .catch(() => {/* metrics-server absent — silent degradation */});
+  }, [state.activeContext, state.selectedKind, metricsPollTick]);
+
   // Stream logs when the logs overlay is open
   useEffect(() => {
     const context = state.activeContext;
@@ -863,7 +887,6 @@ export function App() {
   }, [state.overlay, activeLogsKey, state.activeContext, state.activeNamespace, activeLogsRef, activeLogsTarget]);
 
   // ── Keyboard ──────────────────────────────────────────────────────────────
-
   useKeyboard((key) => {
     // Exit immediately on Ctrl+C — one press, no ambiguity
     if (key.ctrl && key.name === "c") {
@@ -1022,6 +1045,32 @@ export function App() {
       }
     }
 
+    // Helm rollback overlay: Enter confirms, ESC falls through to generic close
+    if (state.overlay === "helm-rollback") {
+      if (key.name === "return" && activeResourceRef && state.activeContext) {
+        const context = state.activeContext;
+        const namespace = state.activeNamespace;
+        const name = activeResourceRef.name;
+        const revisionStr = state.helmRollbackRevision.trim();
+        const revision = revisionStr ? Number.parseInt(revisionStr, 10) : undefined;
+
+        dispatch({ type: "setOverlay", overlay: undefined });
+        dispatch({
+          type: "setStatusMessage",
+          message: `Rolling back ${name}${revision !== undefined ? ` to r${revision}` : " to previous"}`,
+        });
+
+        void kubectl
+          .helmRollback({ context, namespace, name, revision })
+          .then(() => {
+            toast("success", `${name} rolled back${revision !== undefined ? ` to r${revision}` : ""}`);
+            setManualRefreshNonce((current) => current + 1);
+          })
+          .catch(toastError);
+      }
+      return;
+    }
+
     if (key.name === "escape") {
       if (state.overlay) {
         dispatch({ type: "setOverlay", overlay: undefined });
@@ -1174,6 +1223,50 @@ export function App() {
       return;
     }
 
+    if (key.name === "i") {
+      dispatch({ type: "setInspectorTab", tab: "describe" });
+      return;
+    }
+
+    // B → Helm rollback overlay (helmreleases only)
+    if (key.name === "b" && activeResourceRef?.kind.toLowerCase() === "helmreleases" && state.activeContext) {
+      dispatch({ type: "setHelmRollbackRevision", value: "" });
+      dispatch({ type: "setOverlay", overlay: "helm-rollback" });
+      return;
+    }
+
+    // U → Helm upgrade --reuse-values (helmreleases only)
+    if (key.name === "u" && activeResourceRef?.kind.toLowerCase() === "helmreleases" && selectedKind && state.activeContext) {
+      const chartName = activeDetail?.helmChart ?? "";
+      if (!chartName) {
+        dispatch({ type: "setStatusMessage", message: "Chart name unavailable — load the detail pane first" });
+        return;
+      }
+      const context = state.activeContext;
+      const namespace = state.activeNamespace;
+      const target = activeResourceRef;
+
+      dispatch({ type: "setStatusMessage", message: `Upgrading ${target.name}` });
+      dispatch({ type: "setError", error: undefined });
+      renderer.suspend();
+
+      const upgradeChild = kubectl.helmUpgrade({ context, namespace, name: target.name, chart: chartName });
+      upgradeChild.on("close", (code) => {
+        renderer.resume();
+        if (code === 0) {
+          toast("success", `${target.name} upgraded`);
+          setManualRefreshNonce((current) => current + 1);
+        } else {
+          dispatch({ type: "setStatusMessage", message: `Upgrade failed for ${target.name}` });
+        }
+      });
+      upgradeChild.on("error", (err) => {
+        renderer.resume();
+        toastError(err);
+      });
+      return;
+    }
+
     if (key.name === "l") {
       if (activeResourceRef) {
         if (activeResourceRef.kind.toLowerCase() === "helmreleases") {
@@ -1236,6 +1329,91 @@ export function App() {
         toastError(error);
         dispatch({ type: "setStatusMessage", message: `Shell failed for ${statusLine({ ref: target })}` });
       });
+      return;
+    }
+
+    // E → edit resource (kubectl edit) or edit helm values ($EDITOR + helm upgrade)
+    if (key.name === "e" && !key.shift && activeResourceRef && selectedKind && state.activeContext) {
+      const context = state.activeContext;
+      const namespace = state.activeNamespace;
+      const namespaced = selectedKind.namespaced;
+      const target = activeResourceRef;
+      const isHelm = target.kind.toLowerCase() === "helmreleases";
+
+      if (isHelm) {
+        const chartName = activeDetail?.helmChart ?? "";
+        const values = activeDetail?.yaml ?? "";
+        const tmpPath = `/tmp/openk8s-${target.name}-${Date.now()}.yaml`;
+        const cleanupTmp = (): void => { try { unlinkSync(tmpPath); } catch { /* ignore */ } };
+
+        if (!chartName) {
+          dispatch({ type: "setStatusMessage", message: "Chart name unavailable — load the detail pane first" });
+          return;
+        }
+
+        try {
+          writeFileSync(tmpPath, values, "utf8");
+        } catch (err) {
+          toastError(err);
+          return;
+        }
+
+        dispatch({ type: "setStatusMessage", message: `Editing values for ${target.name}` });
+        dispatch({ type: "setError", error: undefined });
+        renderer.suspend();
+
+        const editor = process.env.EDITOR ?? process.env.VISUAL ?? "vi";
+        const editorChild = spawn(editor, [tmpPath], { env: process.env, stdio: "inherit" });
+
+        editorChild.on("close", (code) => {
+          if (code === 0) {
+            kubectl
+              .helmUpgradeValues({ context, namespace, name: target.name, chart: chartName, valuesFile: tmpPath })
+              .then(() => {
+                renderer.resume();
+                toast("success", `${target.name} upgraded`);
+                setManualRefreshNonce((current) => current + 1);
+              })
+              .catch((err: unknown) => {
+                renderer.resume();
+                toastError(err);
+              })
+              .finally(cleanupTmp);
+          } else {
+            renderer.resume();
+            dispatch({ type: "setStatusMessage", message: "Edit cancelled" });
+            cleanupTmp();
+          }
+        });
+
+        editorChild.on("error", (err) => {
+          renderer.resume();
+          toastError(err);
+          cleanupTmp();
+        });
+      } else {
+        dispatch({ type: "setStatusMessage", message: `Editing ${statusLine({ ref: target })}` });
+        dispatch({ type: "setError", error: undefined });
+        renderer.suspend();
+
+        const editChild = kubectl.editResource({ context, namespace, resourceRef: target, namespaced });
+
+        editChild.on("close", (code) => {
+          renderer.resume();
+          if (code === 0) {
+            dispatch({ type: "setStatusMessage", message: `Saved ${statusLine({ ref: target })}` });
+            setManualRefreshNonce((current) => current + 1);
+          } else if (code !== null) {
+            dispatch({ type: "setStatusMessage", message: `Edit cancelled for ${statusLine({ ref: target })}` });
+          }
+        });
+
+        editChild.on("error", (err) => {
+          renderer.resume();
+          toastError(err);
+          dispatch({ type: "setStatusMessage", message: `Edit failed for ${statusLine({ ref: target })}` });
+        });
+      }
       return;
     }
 
@@ -1380,6 +1558,76 @@ export function App() {
             }))
           : [];
 
+  // ── Footer hints (context-aware) ─────────────────────────────────────────
+
+  const footerHints = useMemo((): [string, string][] => {
+    // Filter mode: only show filter-specific controls
+    if (filterMode) {
+      return [
+        [GLYPHS.enter, "confirm"],
+        [GLYPHS.esc, "cancel"],
+        ["^U", "clear"],
+      ];
+    }
+
+    const isHelm = activeResourceRef?.kind.toLowerCase() === "helmreleases";
+    const hasResource = Boolean(activeResourceRef);
+    const hasPortForwards =
+      (activeDetail?.portForwards?.length ?? 0) > 0 || selectedResourcePortForwards.length > 0;
+
+    // Clusters pane: kind-list navigation only
+    if (state.activePane === "clusters") {
+      return [
+        [GLYPHS.tab, "panes"],
+        ["↑↓", "kinds"],
+        ["R", "refresh"],
+      ];
+    }
+
+    // Inspector pane: navigation back, refresh
+    if (state.activePane === "inspector") {
+      return [
+        [GLYPHS.tab, "panes"],
+        ["←", "back"],
+        ["R", "refresh"],
+      ];
+    }
+
+    // Resources pane — base hints always present
+    const hints: [string, string][] = [
+      [GLYPHS.tab, "panes"],
+      ["↑↓", "navigate"],
+      ["/", "filter"],
+      ["R", "refresh"],
+    ];
+
+    if (!hasResource) return hints;
+
+    if (isHelm) {
+      hints.push(
+        ["E", "edit values"],
+        ...(deleteTargets.length > 0 ? [["D", "delete"] as [string, string]] : []),
+        ["B", "rollback"],
+        ["U", "upgrade"],
+      );
+    } else {
+      hints.push(["L", "logs"], ["E", "edit"], ["X", "shell"]);
+      if (hasPortForwards) hints.push(["F", "forward"]);
+      if (deleteTargets.length > 0) hints.push(["D", "delete"]);
+      if (activeResourceRef && kubectl.canScale(activeResourceRef)) hints.push(["⇧S", "scale"]);
+      if (activeResourceRef && kubectl.canRolloutRestart(activeResourceRef)) hints.push(["⇧R", "restart"]);
+    }
+
+    return hints;
+  }, [
+    filterMode,
+    state.activePane,
+    activeResourceRef,
+    activeDetail,
+    selectedResourcePortForwards,
+    deleteTargets,
+  ]);
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
@@ -1395,19 +1643,11 @@ export function App() {
           backgroundColor: SURFACE_ACCENT,
           paddingLeft: 1,
           paddingRight: 1,
-          justifyContent: "space-between",
+          justifyContent: "center",
           alignItems: "center",
           flexDirection: "row",
         }}
       >
-        <text fg={TEXT_PRIMARY}>
-          <span fg={KEY_HINT}>{GLYPHS.cluster}</span>
-          {` ${state.activeContext ?? "none"}  `}
-          <span fg={TEXT_SUBTLE}>{GLYPHS.sep}</span>
-          {`  `}
-          <span fg={KEY_HINT}>{GLYPHS.ns}</span>
-          {` ${state.activeNamespace}`}
-        </text>
         <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
           {state.statusMessage}
         </text>
@@ -1433,19 +1673,8 @@ export function App() {
         </text>
         {/* Key-badge hotkey bar */}
         <box style={{ flexDirection: "row", columnGap: 2 }}>
-          {(
-            [
-              [GLYPHS.tab, "panes"],
-              ["L", "logs"],
-              ["/", "filter"],
-              ["X", "shell"],
-              ["F", "forward"],
-              ["D", "delete"],
-              ["⇧S", "scale"],
-              ["⇧R", "restart"],
-            ] as [string, string][]
-          ).map(([key, label]) => (
-            <text key={key} fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+          {footerHints.map(([key, label]) => (
+            <text key={`${key}:${label}`} fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
               {"["}
               <span fg={KEY_HINT}>{key}</span>
               {`] ${label}`}
@@ -1546,6 +1775,8 @@ export function App() {
             status={state.resourcesStatus}
             filter={state.resourceFilter}
             activeForwardKeys={activeForwardKeys}
+            podMetrics={state.podMetrics}
+            nodeMetrics={state.nodeMetrics}
             onActivate={() => dispatch({ type: "setActivePane", pane: "resources" })}
             onSelect={(name) => dispatch({ type: "setSelectedResourceName", name })}
             onToggleSelected={(name) => dispatch({ type: "toggleSelectedResource", name })}
@@ -1643,6 +1874,12 @@ export function App() {
             currentReplicas={activeDetail?.replicas}
             replicasValue={scaleReplicasInput}
             onChange={setScaleReplicasInput}
+          />
+        ) : state.overlay === "helm-rollback" && activeResourceRef ? (
+          <HelmRollbackOverlay
+            releaseName={activeResourceRef.name}
+            revisionValue={state.helmRollbackRevision}
+            onChange={(value) => dispatch({ type: "setHelmRollbackRevision", value })}
           />
         ) : (
           <SelectOverlay

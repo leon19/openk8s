@@ -49,6 +49,9 @@ export const initialState: AppState = {
   revealedSecretValues: {},
   activePortForwards: [],
   notifications: [],
+  podMetrics: {},
+  nodeMetrics: {},
+  helmRollbackRevision: "",
 };
 
 export interface SetActivePaneAction {
@@ -242,6 +245,21 @@ export interface SetRevealedSecretValueAction {
   value: string;
 }
 
+export interface SetPodMetricsAction {
+  type: "setPodMetrics";
+  metrics: AppState["podMetrics"];
+}
+
+export interface SetNodeMetricsAction {
+  type: "setNodeMetrics";
+  metrics: AppState["nodeMetrics"];
+}
+
+export interface SetHelmRollbackRevisionAction {
+  type: "setHelmRollbackRevision";
+  value: string;
+}
+
 export type AppAction =
   | SetActivePaneAction
   | CyclePaneAction
@@ -279,7 +297,10 @@ export type AppAction =
   | SetLogsOptionsAction
   | PushNotificationAction
   | DismissNotificationAction
-  | SetRevealedSecretValueAction;
+  | SetRevealedSecretValueAction
+  | SetPodMetricsAction
+  | SetNodeMetricsAction
+  | SetHelmRollbackRevisionAction;
 
 const PANE_ORDER: PaneId[] = ["clusters", "resources", "inspector"];
 
@@ -428,6 +449,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
           [action.id]: action.value,
         },
       };
+    case "setPodMetrics":
+      return { ...state, podMetrics: action.metrics };
+    case "setNodeMetrics":
+      return { ...state, nodeMetrics: action.metrics };
+    case "setHelmRollbackRevision":
+      return { ...state, helmRollbackRevision: action.value };
     default:
       return state;
   }

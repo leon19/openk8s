@@ -108,9 +108,14 @@ export class KubectlService {
       return this.listHelmReleases(options);
     }
 
+    const isEvents = options.resourceKind.name === "events";
+
     const args = ["--context", options.context, "get", options.resourceKind.name];
 
-    if (options.resourceKind.namespaced) {
+    if (isEvents) {
+      // Always fetch all namespaces for events, sorted by time
+      args.push("-A");
+    } else if (options.resourceKind.namespaced) {
       args.push("-n", options.namespace);
     }
 
@@ -118,14 +123,26 @@ export class KubectlService {
 
     const parsed = await this.runJson<GenericListResponse>({ args });
 
-    return (parsed.items ?? []).map((item) => ({
+    let items = parsed.items ?? [];
+
+    if (isEvents) {
+      items = items
+        .sort((a, b) => {
+          const aTime = a.lastTimestamp ?? a.firstTimestamp ?? a.metadata?.creationTimestamp ?? "";
+          const bTime = b.lastTimestamp ?? b.firstTimestamp ?? b.metadata?.creationTimestamp ?? "";
+          return bTime.localeCompare(aTime);
+        })
+        .slice(0, 200);
+    }
+
+    return items.map((item) => ({
       ref: {
         kind: item.kind ?? options.resourceKind.name,
         name: item.metadata?.name ?? "unknown",
         namespace: item.metadata?.namespace,
       },
       status: resourceStatus(item),
-      age: formatAge(item.metadata?.creationTimestamp),
+      age: formatAge(item.lastTimestamp ?? item.firstTimestamp ?? item.metadata?.creationTimestamp),
       summary: resourceSummary(item),
     }));
   }
@@ -137,21 +154,24 @@ export class KubectlService {
 
     const jsonArgs = ["--context", options.context, "get", options.resourceKind.name, options.name];
     const yamlArgs = ["--context", options.context, "get", options.resourceKind.name, options.name];
+    const describeArgs = ["--context", options.context, "describe", options.resourceKind.name, options.name];
 
     if (options.resourceKind.namespaced) {
       jsonArgs.push("-n", options.namespace);
       yamlArgs.push("-n", options.namespace);
+      describeArgs.push("-n", options.namespace);
     }
 
     jsonArgs.push("-o", "json");
     yamlArgs.push("-o", "yaml");
 
-    const [resource, yaml] = await Promise.all([
+    const [resource, yaml, describe] = await Promise.all([
       this.runJson<KubernetesResource>({ args: jsonArgs }),
       this.runText({ args: yamlArgs }),
+      this.runText({ args: describeArgs }).catch(() => ""),
     ]);
 
-    return buildResourceDetail({ resourceKind: options.resourceKind, resource, yaml });
+    return buildResourceDetail({ resourceKind: options.resourceKind, resource, yaml, describe });
   }
 
   async listResourceEvents(options: ListResourceEventsOptions): Promise<EventItem[]> {
@@ -320,6 +340,120 @@ export class KubectlService {
     });
   }
 
+  editResource(options: EditResourceOptions): ChildProcess {
+    const args = ["--context", options.context];
+
+    if (options.namespaced) {
+      args.push("-n", options.namespace);
+    }
+
+    args.push("edit", normalizeResourceTarget(options.resourceRef));
+
+    return spawn("kubectl", args, {
+      env: process.env,
+      stdio: "inherit",
+    });
+  }
+
+  async helmUpgradeValues(options: HelmUpgradeValuesOptions): Promise<void> {
+    await this.runHelm({
+      args: [
+        "upgrade",
+        options.name,
+        options.chart,
+        "--reuse-values",
+        "--values",
+        options.valuesFile,
+        "--kube-context",
+        options.context,
+        "-n",
+        options.namespace,
+      ],
+    });
+  }
+
+  async getPodMetrics(options: { context: string; namespace: string }): Promise<PodMetricsMap> {
+    try {
+      const raw = await this.runText({
+        args: [
+          "--context", options.context,
+          "get", "--raw",
+          `/apis/metrics.k8s.io/v1beta1/namespaces/${options.namespace}/pods`,
+        ],
+      });
+      const parsed = JSON.parse(raw) as { items?: PodMetricsItem[] };
+      const result: PodMetricsMap = {};
+      for (const item of parsed.items ?? []) {
+        const name = item.metadata?.name;
+        if (!name) continue;
+        const cpuNano = item.containers?.reduce((acc, c) => acc + parseCpuNano(c.usage?.cpu ?? "0"), 0) ?? 0;
+        const memBytes = item.containers?.reduce((acc, c) => acc + parseMemBytes(c.usage?.memory ?? "0"), 0) ?? 0;
+        result[name] = { cpu: formatCpu(cpuNano), memory: formatMem(memBytes) };
+      }
+      return result;
+    } catch {
+      return {};
+    }
+  }
+
+  async getNodeMetrics(options: { context: string }): Promise<NodeMetricsMap> {
+    try {
+      const [metricsRaw, nodesRaw] = await Promise.all([
+        this.runText({ args: ["--context", options.context, "get", "--raw", "/apis/metrics.k8s.io/v1beta1/nodes"] }),
+        this.runText({ args: ["--context", options.context, "get", "nodes", "-o", "json"] }),
+      ]);
+      const metricsData = JSON.parse(metricsRaw) as { items?: NodeMetricsItem[] };
+      const nodesData = JSON.parse(nodesRaw) as { items?: Array<{ metadata?: { name?: string }; status?: { allocatable?: { cpu?: string; memory?: string } } }> };
+
+      const allocatable = new Map<string, { cpu: number; memory: number }>();
+      for (const node of nodesData.items ?? []) {
+        const name = node.metadata?.name;
+        if (!name) continue;
+        const cpu = parseCpuNano(node.status?.allocatable?.cpu ?? "0");
+        const mem = parseMemBytes(node.status?.allocatable?.memory ?? "0");
+        allocatable.set(name, { cpu, memory: mem });
+      }
+
+      const result: NodeMetricsMap = {};
+      for (const item of metricsData.items ?? []) {
+        const name = item.metadata?.name;
+        if (!name) continue;
+        const cpuNano = parseCpuNano(item.usage?.cpu ?? "0");
+        const memBytes = parseMemBytes(item.usage?.memory ?? "0");
+        const alloc = allocatable.get(name);
+        const cpuPct = alloc && alloc.cpu > 0 ? Math.round((cpuNano / alloc.cpu) * 100) : 0;
+        const memPct = alloc && alloc.memory > 0 ? Math.round((memBytes / alloc.memory) * 100) : 0;
+        result[name] = { cpu: formatCpu(cpuNano), memory: formatMem(memBytes), cpuPct, memPct };
+      }
+      return result;
+    } catch {
+      return {};
+    }
+  }
+
+  async helmRollback(options: HelmRollbackOptions): Promise<void> {
+    const args = [
+      "rollback",
+      options.name,
+      ...(options.revision !== undefined ? [String(options.revision)] : []),
+      "--kube-context", options.context,
+      "-n", options.namespace,
+    ];
+    await this.runHelm({ args });
+  }
+
+  helmUpgrade(options: HelmUpgradeOptions): ChildProcess {
+    const args = [
+      "upgrade",
+      options.name,
+      options.chart,
+      "--reuse-values",
+      "--kube-context", options.context,
+      "-n", options.namespace,
+    ];
+    return spawn("helm", args, { env: process.env, stdio: "inherit" });
+  }
+
   startPortForward(options: StartPortForwardOptions): ChildProcess {
     const target = normalizePortForwardTarget(options.resourceRef);
 
@@ -443,6 +577,7 @@ export class KubectlService {
       yaml,
       replicas: undefined,
       portForwards: undefined,
+      helmChart: status.chart.metadata.name,
     };
   }
 
@@ -591,6 +726,38 @@ export interface ListResourceEventsOptions {
   namespaced: boolean;
 }
 
+export interface EditResourceOptions {
+  context: string;
+  namespace: string;
+  resourceRef: ResourceRef;
+  namespaced: boolean;
+}
+
+export interface HelmUpgradeValuesOptions {
+  context: string;
+  namespace: string;
+  name: string;
+  chart: string;
+  valuesFile: string;
+}
+
+export interface HelmRollbackOptions {
+  context: string;
+  namespace: string;
+  name: string;
+  revision?: number | undefined;
+}
+
+export interface HelmUpgradeOptions {
+  context: string;
+  namespace: string;
+  name: string;
+  chart: string;
+}
+
+export type PodMetricsMap = Record<string, { cpu: string; memory: string }>;
+export type NodeMetricsMap = Record<string, { cpu: string; memory: string; cpuPct: number; memPct: number }>;
+
 export interface StreamLogsOptions {
   context: string;
   namespace: string;
@@ -697,6 +864,12 @@ interface GenericListItem {
   } | undefined;
   spec?: Record<string, unknown> | undefined;
   status?: Record<string, unknown> | undefined;
+  // Event-specific top-level fields
+  type?: string | undefined;
+  reason?: string | undefined;
+  message?: string | undefined;
+  lastTimestamp?: string | undefined;
+  firstTimestamp?: string | undefined;
 }
 
 interface EventListResponse {
@@ -758,24 +931,109 @@ interface HelmStatusResponse {
   };
 }
 
+interface PodMetricsItem {
+  metadata?: { name?: string };
+  containers?: Array<{ usage?: { cpu?: string; memory?: string } }>;
+}
+
+interface NodeMetricsItem {
+  metadata?: { name?: string };
+  usage?: { cpu?: string; memory?: string };
+}
+
+function parseCpuNano(value: string): number {
+  if (!value) return 0;
+  if (value.endsWith("n")) return Number.parseInt(value, 10);
+  if (value.endsWith("m")) return Number.parseInt(value, 10) * 1_000_000;
+  // plain integer = cores
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? n * 1_000_000_000 : 0;
+}
+
+function parseMemBytes(value: string): number {
+  if (!value) return 0;
+  const units: Record<string, number> = {
+    Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4,
+    K: 1000, M: 1000 ** 2, G: 1000 ** 3, T: 1000 ** 4,
+  };
+  for (const [suffix, mult] of Object.entries(units)) {
+    if (value.endsWith(suffix)) {
+      return Number.parseFloat(value) * mult;
+    }
+  }
+  return Number.parseFloat(value) || 0;
+}
+
+function formatCpu(nano: number): string {
+  if (nano >= 1_000_000_000) return `${(nano / 1_000_000_000).toFixed(2)}`;
+  return `${Math.round(nano / 1_000_000)}m`;
+}
+
+function formatMem(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)}Gi`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)}Mi`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)}Ki`;
+  return `${bytes}B`;
+}
+
 function parseKubectlError(stderr: string, args: string[]): Error {
   const message = stderr.trim() || `kubectl ${args.join(" ")} failed`;
   return new Error(message);
 }
 
 function resourceStatus(resource: GenericListItem): string {
+  const kind = (resource.kind ?? "").toLowerCase();
   const status = resource.status ?? {};
+  const spec = resource.spec ?? {};
+
+  // Events
+  if (kind === "event" || kind === "events") {
+    return resource.type ?? "Normal";
+  }
+
+  // HorizontalPodAutoscalers
+  if (kind === "horizontalpodautoscaler") {
+    const current = typeof status.currentReplicas === "number" ? status.currentReplicas : "-";
+    const max = typeof spec.maxReplicas === "number" ? spec.maxReplicas : "-";
+    return `${current}/${max} replicas`;
+  }
+
+  // CronJobs
+  if (kind === "cronjob") {
+    const active = Array.isArray(status.active) ? status.active : [];
+    return active.length > 0 ? "active" : "idle";
+  }
+
+  // Nodes: summarize conditions
+  if (kind === "node") {
+    const conditions = Array.isArray(status.conditions) ? (status.conditions as Record<string, unknown>[]) : [];
+    const ready = conditions.find((c) => c.type === "Ready");
+    const memPressure = conditions.find((c) => c.type === "MemoryPressure" && c.status === "True");
+    const diskPressure = conditions.find((c) => c.type === "DiskPressure" && c.status === "True");
+
+    if (memPressure) return "MemoryPressure";
+    if (diskPressure) return "DiskPressure";
+    return ready?.status === "True" ? "Ready" : "NotReady";
+  }
+
+  // RBAC subjects count
+  if (kind === "rolebinding" || kind === "clusterrolebinding") {
+    const subjects = Array.isArray((resource as unknown as Record<string, unknown>).subjects)
+      ? ((resource as unknown as Record<string, unknown>).subjects as unknown[])
+      : [];
+    return `${subjects.length} subjects`;
+  }
 
   if (typeof status.phase === "string") {
     return status.phase;
   }
 
-  if (typeof status.readyReplicas === "number" && typeof resource.spec?.replicas === "number") {
-    return `${status.readyReplicas}/${resource.spec.replicas} ready`;
+  if (typeof status.readyReplicas === "number" && typeof spec.replicas === "number") {
+    return `${status.readyReplicas}/${spec.replicas} ready`;
   }
 
-  if (typeof status.availableReplicas === "number" && typeof resource.spec?.replicas === "number") {
-    return `${status.availableReplicas}/${resource.spec.replicas} available`;
+  if (typeof status.availableReplicas === "number" && typeof spec.replicas === "number") {
+    return `${status.availableReplicas}/${spec.replicas} available`;
   }
 
   if (typeof status.capacity === "object") {
@@ -786,8 +1044,58 @@ function resourceStatus(resource: GenericListItem): string {
 }
 
 function resourceSummary(resource: GenericListItem): string {
+  const kind = (resource.kind ?? "").toLowerCase();
   const spec = resource.spec ?? {};
   const status = resource.status ?? {};
+
+  // Events
+  if (kind === "event" || kind === "events") {
+    const reason = resource.reason ?? "";
+    const message = (resource.message ?? "").slice(0, 60);
+    return reason ? `${reason}: ${message}` : message;
+  }
+
+  // HorizontalPodAutoscalers
+  if (kind === "horizontalpodautoscaler") {
+    const min = spec.minReplicas ?? "-";
+    const max = spec.maxReplicas ?? "-";
+    const ref = (spec.scaleTargetRef as Record<string, unknown> | undefined)?.name ?? "-";
+    return `min:${min} max:${max} ref:${ref}`;
+  }
+
+  // CronJobs
+  if (kind === "cronjob") {
+    const schedule = typeof spec.schedule === "string" ? spec.schedule : "-";
+    const lastRun = typeof status.lastScheduleTime === "string" ? formatAge(status.lastScheduleTime) : "-";
+    return `${schedule}  last: ${lastRun}`;
+  }
+
+  // Nodes
+  if (kind === "node") {
+    const nodeInfo = (status.nodeInfo ?? {}) as Record<string, unknown>;
+    const kubeletVersion = typeof nodeInfo.kubeletVersion === "string" ? nodeInfo.kubeletVersion : "";
+    const labels = (resource as unknown as { metadata?: { labels?: Record<string, string> } }).metadata?.labels ?? {};
+    const roles = Object.keys(labels)
+      .filter((k) => k.startsWith("node-role.kubernetes.io/"))
+      .map((k) => k.replace("node-role.kubernetes.io/", ""))
+      .join(",") || "worker";
+    return kubeletVersion ? `${kubeletVersion}  roles: ${roles}` : `roles: ${roles}`;
+  }
+
+  // Roles/ClusterRoles: show rule count
+  if (kind === "role" || kind === "clusterrole") {
+    const rules = (resource as unknown as { rules?: unknown[] }).rules ?? [];
+    return `${rules.length} rules`;
+  }
+
+  // RoleBindings/ClusterRoleBindings: show roleRef
+  if (kind === "rolebinding" || kind === "clusterrolebinding") {
+    const roleRef = (resource as unknown as { roleRef?: Record<string, unknown> }).roleRef;
+    if (roleRef) {
+      return `\u2192 ${roleRef.kind ?? ""}/${roleRef.name ?? ""}`;
+    }
+    return "";
+  }
 
   if (typeof spec.clusterIP === "string") {
     return `clusterIP ${spec.clusterIP}`;
@@ -818,6 +1126,7 @@ function curatedKinds(kinds: ResourceKind[]): ResourceKind[] {
     "ingresses",
     "jobs",
     "cronjobs",
+    "horizontalpodautoscalers",
     "configmaps",
     "secrets",
     "nodes",
@@ -825,6 +1134,13 @@ function curatedKinds(kinds: ResourceKind[]): ResourceKind[] {
     "events",
     "persistentvolumeclaims",
     "persistentvolumes",
+    "serviceaccounts",
+    "roles",
+    "clusterroles",
+    "rolebindings",
+    "clusterrolebindings",
+    "networkpolicies",
+    "poddisruptionbudgets",
   ];
 
   const kindMap = new Map(kinds.map((kind) => [kind.name, kind]));
