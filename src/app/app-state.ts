@@ -4,6 +4,7 @@ import type {
   AppState,
   EventItem,
   LoadStatus,
+  LogOptions,
   Notification,
   OverlayId,
   PaneId,
@@ -42,6 +43,8 @@ export const initialState: AppState = {
   logsTarget: undefined,
   logsText: "",
   logsStatus: "idle",
+  logsContainer: undefined,
+  logsOptions: { tail: 120, previous: false },
   revealedDetailLineIds: [],
   revealedSecretValues: {},
   activePortForwards: [],
@@ -213,6 +216,16 @@ export interface SetLogsDataAction {
   logsStatus: LoadStatus;
 }
 
+export interface SetLogsContainerAction {
+  type: "setLogsContainer";
+  container?: string | undefined;
+}
+
+export interface SetLogsOptionsAction {
+  type: "setLogsOptions";
+  options: LogOptions;
+}
+
 export interface PushNotificationAction {
   type: "pushNotification";
   notification: Notification;
@@ -262,6 +275,8 @@ export type AppAction =
   | RemoveActivePortForwardAction
   | ClearTransientViewsAction
   | SetLogsDataAction
+  | SetLogsContainerAction
+  | SetLogsOptionsAction
   | PushNotificationAction
   | DismissNotificationAction
   | SetRevealedSecretValueAction;
@@ -379,6 +394,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
         logsTarget: undefined,
         logsText: "",
         logsStatus: "idle",
+        logsContainer: undefined,
         revealedDetailLineIds: [],
         revealedSecretValues: {},
         selectedResourceNames: [],
@@ -390,6 +406,10 @@ export function reducer(state: AppState, action: AppAction): AppState {
         logsText: action.logsText,
         logsStatus: action.logsStatus,
       };
+    case "setLogsContainer":
+      return { ...state, logsContainer: action.container };
+    case "setLogsOptions":
+      return { ...state, logsOptions: action.options };
     case "pushNotification":
       return {
         ...state,

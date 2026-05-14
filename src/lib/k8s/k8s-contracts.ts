@@ -1,12 +1,18 @@
 export type PaneId = "clusters" | "resources" | "inspector";
 
-export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs" | "scale";
+export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs" | "scale" | "container-picker";
 
 export type InspectorTab = "summary" | "yaml" | "events";
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
 export type PortForwardStatus = "starting" | "ready";
+
+export interface LogOptions {
+  tail: number;
+  since?: string | undefined;
+  previous: boolean;
+}
 
 export interface ClusterContext {
   name: string;
@@ -67,6 +73,7 @@ export interface ResourceDetail {
   yaml: string;
   replicas?: number | undefined;
   portForwards?: ResourcePortForward[] | undefined;
+  containers?: string[] | undefined;
 }
 
 export interface EventItem {
@@ -130,6 +137,8 @@ export interface AppState {
   logsTarget?: string | undefined;
   logsText: string;
   logsStatus: LoadStatus;
+  logsContainer?: string | undefined;
+  logsOptions: LogOptions;
   revealedDetailLineIds: string[];
   /** Maps line ID → fetched plaintext secret value for lines that have been revealed */
   revealedSecretValues: Record<string, string>;

@@ -5,6 +5,7 @@ import { buildResourceDetail, type KubernetesResource } from "../k8s/resource-de
 import type {
   ClusterContext,
   EventItem,
+  LogOptions,
   NamespaceItem,
   ResourceDetail,
   ResourceKind,
@@ -221,10 +222,28 @@ export class KubectlService {
       args.push("-n", options.namespace);
     }
 
-    args.push("logs", logTarget.target, "--tail=120", "--follow=true");
+    const tail = options.logOptions?.tail ?? 120;
+    const since = options.logOptions?.since;
+    const previous = options.logOptions?.previous ?? false;
+
+    args.push("logs", logTarget.target, `--tail=${tail}`);
+
+    if (since) {
+      args.push(`--since=${since}`);
+    }
+
+    if (previous) {
+      args.push("--previous=true");
+    } else {
+      args.push("--follow=true");
+    }
 
     if (logTarget.includeAllPods) {
       args.push("--all-pods=true");
+    }
+
+    if (options.container) {
+      args.push(`--container=${options.container}`);
     }
 
     return {
@@ -577,6 +596,8 @@ export interface StreamLogsOptions {
   namespace: string;
   resourceRef: ResourceRef;
   namespaced: boolean;
+  container?: string | undefined;
+  logOptions?: LogOptions | undefined;
 }
 
 export interface StreamLogsResult {

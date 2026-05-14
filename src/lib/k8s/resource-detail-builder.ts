@@ -29,6 +29,7 @@ export function buildResourceDetail(options: BuildResourceDetailOptions): Resour
     ...(isPodKind(kindName) ? buildPodSections({ resource: options.resource }) : []),
   ];
   const portForward = buildPortForward({ resource: options.resource, resourceKind: options.resourceKind });
+  const containers = isPodKind(kindName) ? extractContainerNames(options.resource.spec) : undefined;
 
   return {
     ref: {
@@ -41,6 +42,7 @@ export function buildResourceDetail(options: BuildResourceDetailOptions): Resour
     yaml: options.yaml,
     replicas: overview.replicas,
     portForwards: portForward.length > 0 ? portForward : undefined,
+    containers: containers && containers.length > 0 ? containers : undefined,
   };
 }
 
@@ -181,6 +183,18 @@ function extractContainerPorts(specValue: unknown): number[] {
     );
 
   return [...new Set(ports)];
+}
+
+function extractContainerNames(specValue: unknown): string[] {
+  const spec = asRecord(specValue);
+
+  if (!spec) {
+    return [];
+  }
+
+  return asArray(spec.containers)
+    .map((container) => asString(asRecord(container)?.name))
+    .filter((name): name is string => name !== undefined);
 }
 
 function buildPortForward(options: BuildPortForwardOptions): ResourcePortForward[] {

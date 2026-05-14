@@ -43,6 +43,7 @@ import { ResourceRows } from "./components/resource-rows";
 import {
   DeleteConfirmOverlay,
   LogsDialog,
+  type LogsDialogActions,
   PortForwardOverlay,
   ScaleDialog,
   SelectOverlay,
@@ -78,6 +79,7 @@ const OVERLAY_TITLES: Record<OverlayId, string> = {
   "port-forward": "Port Forward",
   logs: "Logs",
   scale: "Scale",
+  "container-picker": "Select Container",
 };
 
 export function App() {
@@ -96,9 +98,14 @@ export function App() {
   const [filterMode, setFilterMode] = useState(false);
   const [portForwardLocalPort, setPortForwardLocalPort] = useState("");
   const [scaleReplicasInput, setScaleReplicasInput] = useState("");
+  const [logsInputMode, setLogsInputMode] = useState<"tail" | "since" | undefined>(undefined);
+  const [logsInputValue, setLogsInputValue] = useState("");
+  const [logsSearchMode, setLogsSearchMode] = useState(false);
+  const [logsSearchText, setLogsSearchText] = useState("");
 
   const logStreamRef = useRef<import("node:child_process").ChildProcess | undefined>(undefined);
   const logsScrollRef = useRef<ScrollBoxRenderable | null>(null);
+  const logsActionsRef = useRef<LogsDialogActions | null>(null);
   const portForwardProcessesRef = useRef(new Map<string, import("node:child_process").ChildProcess>());
   const notificationTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
@@ -168,9 +175,18 @@ export function App() {
   const activeLogsKey = useMemo(
     () =>
       state.activeContext && activeLogsTarget && activeLogsRef
-        ? `${state.activeContext}:${state.activeNamespace}:${activeLogsTarget}:${activeLogsRef.namespaced ? "ns" : "cluster"}`
+        ? [
+            state.activeContext,
+            state.activeNamespace,
+            activeLogsTarget,
+            activeLogsRef.namespaced ? "ns" : "cluster",
+            state.logsContainer ?? "",
+            String(state.logsOptions.tail),
+            state.logsOptions.since ?? "",
+            state.logsOptions.previous ? "1" : "0",
+          ].join(":")
         : undefined,
-    [state.activeContext, state.activeNamespace, activeLogsRef, activeLogsTarget],
+    [state.activeContext, state.activeNamespace, activeLogsRef, activeLogsTarget, state.logsContainer, state.logsOptions],
   );
 
   const selectedResourcePortForwards = useMemo(
@@ -451,6 +467,11 @@ export function App() {
   useEffect(() => {
     savePersistedState({ activeContext: state.activeContext, activeNamespace: state.activeNamespace });
   }, [state.activeContext, state.activeNamespace]);
+
+  // Clear selected container when the active resource changes
+  useEffect(() => {
+    dispatch({ type: "setLogsContainer", container: undefined });
+  }, [activeResourceRef?.kind, activeResourceRef?.name, activeResourceRef?.namespace]);
 
   // Bootstrap: check kubectl availability and load contexts
   useEffect(() => {
@@ -768,6 +789,8 @@ export function App() {
         namespace: state.activeNamespace,
         resourceRef: activeLogsRef,
         namespaced: activeLogsRef.namespaced,
+        container: state.logsContainer,
+        logOptions: state.logsOptions,
       });
 
       if (logStreamRef.current) {
@@ -938,6 +961,67 @@ export function App() {
       return;
     }
 
+    // Logs overlay: multi-level ESC, scroll, and option/search hotkeys
+    // This block must come BEFORE the generic escape so multi-level ESC works correctly.
+    if (state.overlay === "logs") {
+      if (key.name === "escape") {
+        if (logsInputMode !== undefined) {
+          setLogsInputMode(undefined);
+          setLogsInputValue("");
+          return;
+        }
+        if (logsSearchMode) {
+          setLogsSearchMode(false);
+          setLogsSearchText("");
+          return;
+        }
+        // Fall through to generic escape below, which closes the overlay
+      } else {
+        // All non-escape keys are handled then swallowed
+        if (!logsInputMode && !logsSearchMode) {
+          if (key.name === "up" || key.name === "k") {
+            logsScrollRef.current?.scrollBy(-3);
+          } else if (key.name === "down" || key.name === "j") {
+            logsScrollRef.current?.scrollBy(3);
+          } else if (key.name === "c") {
+            const containers = activeDetail?.containers ?? [];
+            if (containers.length > 1) {
+              setOverlayIndex(0);
+              dispatch({ type: "setOverlay", overlay: "container-picker" });
+            }
+          } else if (key.name === "p") {
+            dispatch({ type: "setLogsOptions", options: { ...state.logsOptions, previous: !state.logsOptions.previous } });
+          } else if (key.name === "t") {
+            setLogsInputMode("tail");
+            setLogsInputValue(String(state.logsOptions.tail));
+          } else if (key.name === "s") {
+            setLogsInputMode("since");
+            setLogsInputValue(state.logsOptions.since ?? "");
+          } else if (key.sequence === "/" || key.name === "slash") {
+            setLogsSearchMode(true);
+          } else if (key.name === "n" && !key.shift) {
+            logsActionsRef.current?.nextMatch();
+          } else if (key.shift && key.name === "n") {
+            logsActionsRef.current?.prevMatch();
+          }
+        } else if (logsInputMode && key.name === "return") {
+          if (logsInputMode === "tail") {
+            const tail = Number.parseInt(logsInputValue, 10);
+            if (!Number.isNaN(tail) && tail > 0) {
+              dispatch({ type: "setLogsOptions", options: { ...state.logsOptions, tail } });
+            }
+          } else if (logsInputMode === "since") {
+            dispatch({ type: "setLogsOptions", options: { ...state.logsOptions, since: logsInputValue || undefined } });
+          }
+          setLogsInputMode(undefined);
+          setLogsInputValue("");
+        } else if (logsSearchMode && key.name === "return") {
+          setLogsSearchMode(false);
+        }
+        return;
+      }
+    }
+
     if (key.name === "escape") {
       if (state.overlay) {
         dispatch({ type: "setOverlay", overlay: undefined });
@@ -945,27 +1029,16 @@ export function App() {
       return;
     }
 
-    // Logs overlay: ESC is handled above; up/down/j/k scroll the log view; all other keys swallowed
-    if (state.overlay === "logs") {
-      if (key.name === "up" || key.name === "k") {
-        logsScrollRef.current?.scrollBy(-3);
-        return;
-      }
-      if (key.name === "down" || key.name === "j") {
-        logsScrollRef.current?.scrollBy(3);
-        return;
-      }
-      return;
-    }
-
-    // Generic list-overlay navigation (cluster-switcher, namespace-switcher)
+    // Generic list-overlay navigation (cluster-switcher, namespace-switcher, container-picker)
     if (state.overlay) {
       const items: Array<unknown> =
         state.overlay === "cluster-switcher"
           ? state.contexts
           : state.overlay === "namespace-switcher"
             ? state.namespaces
-            : [];
+            : state.overlay === "container-picker"
+              ? (activeDetail?.containers ?? [])
+              : [];
 
       if (key.name === "up") {
         setOverlayIndex((current) => Math.max(0, current - 1));
@@ -1009,6 +1082,15 @@ export function App() {
       }
 
       if (key.name === "return") {
+        if (state.overlay === "container-picker") {
+          const container = (activeDetail?.containers ?? [])[overlayIndex];
+          if (container !== undefined) {
+            dispatch({ type: "setLogsContainer", container });
+          }
+          dispatch({ type: "setOverlay", overlay: "logs" });
+          return;
+        }
+
         if (state.overlay === "cluster-switcher") {
           const selectedContext = state.contexts[overlayIndex];
           if (selectedContext) {
@@ -1098,7 +1180,13 @@ export function App() {
           dispatch({ type: "setStatusMessage", message: "Logs not supported for Helm releases" });
           return;
         }
-        dispatch({ type: "setOverlay", overlay: "logs" });
+        const containers = activeDetail?.containers ?? [];
+        if (containers.length > 1 && !state.logsContainer) {
+          setOverlayIndex(0);
+          dispatch({ type: "setOverlay", overlay: "container-picker" });
+        } else {
+          dispatch({ type: "setOverlay", overlay: "logs" });
+        }
         dispatch({
           type: "setStatusMessage",
           message: `Showing logs for ${statusLine({ ref: activeResourceRef })}`,
@@ -1285,7 +1373,12 @@ export function App() {
             name: namespace.name,
             description: namespace.name === state.activeNamespace ? "active namespace" : "namespace",
           }))
-        : [];
+        : state.overlay === "container-picker"
+          ? (activeDetail?.containers ?? []).map((name) => ({
+              name,
+              description: name === state.logsContainer ? "currently selected" : "container",
+            }))
+          : [];
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -1525,6 +1618,16 @@ export function App() {
             logsText={state.logsText}
             status={state.logsStatus}
             scrollRef={logsScrollRef}
+            logsOptions={state.logsOptions}
+            logsContainer={state.logsContainer}
+            containers={activeDetail?.containers}
+            inputMode={logsInputMode}
+            inputValue={logsInputValue}
+            onOptionInputChange={setLogsInputValue}
+            searchMode={logsSearchMode}
+            searchText={logsSearchText}
+            onSearchChange={setLogsSearchText}
+            actionsRef={logsActionsRef}
           />
         ) : state.overlay === "port-forward" && activeResourceRef ? (
           <PortForwardOverlay
