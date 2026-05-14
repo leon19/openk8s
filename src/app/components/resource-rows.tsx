@@ -3,19 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { GLYPHS, KEY_HINT, ROW_SELECTED, ROW_SELECTED_ALT, TEXT_PRIMARY, TEXT_SUBTLE, toneStyles } from "../theme";
 import { resourceEmptyState, statusTone } from "../utils";
-import type { LoadStatus, ResourceListItem } from "../../lib/k8s/k8s-contracts";
-
-export interface PodMetricEntry {
-  cpu: string;
-  memory: string;
-}
-
-export interface NodeMetricEntry {
-  cpu: string;
-  memory: string;
-  cpuPct: number;
-  memPct: number;
-}
+import type { LoadStatus, NodeMetricEntry, PodMetricEntry, ResourceListItem } from "../../lib/k8s/types";
 
 export interface ResourceRowsProps {
   resources: ResourceListItem[];
@@ -82,19 +70,14 @@ export function ResourceRows({
           );
 
           // Metrics suffix
-          const kind = resource.ref.kind.toLowerCase();
           const pm = podMetrics?.[resource.ref.name];
           const nm = nodeMetrics?.[resource.ref.name];
           let metricsSuffix = "";
           if (pm) {
             metricsSuffix = `  cpu ${pm.cpu}  mem ${pm.memory}`;
           } else if (nm) {
-            const cpuTone = nm.cpuPct > 85 ? "danger" : nm.cpuPct > 60 ? "warning" : "success";
-            const memTone = nm.memPct > 85 ? "danger" : nm.memPct > 60 ? "warning" : "success";
-            void cpuTone; void memTone; // used in JSX below
             metricsSuffix = `  cpu ${nm.cpu} (${nm.cpuPct}%)  mem ${nm.memory} (${nm.memPct}%)`;
           }
-          void kind;
 
           return (
             <box
@@ -116,13 +99,7 @@ export function ResourceRows({
               <text fg={TEXT_PRIMARY} attributes={selected ? TextAttributes.BOLD : undefined}>
                 <span fg={selected ? palette.fg : "transparent"}>{GLYPHS.cursor}</span>
                 {" "}
-                <span
-                  fg={marked ? palette.fg : TEXT_SUBTLE}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    onToggleSelected(resource.ref.name);
-                  }}
-                >
+                <span fg={marked ? palette.fg : TEXT_SUBTLE}>
                   {marked ? GLYPHS.marked : GLYPHS.unmarked}
                 </span>
                 {` ${resource.ref.name}`}

@@ -14,7 +14,7 @@ import {
   toneStyles,
 } from "../theme";
 import { statusTone } from "../utils";
-import type { EventItem, InspectorTab, PaneId, ResourceDetail, ResourceDetailLine, ResourceDetailSection } from "../../lib/k8s/k8s-contracts";
+import type { EventItem, InspectorTab, PaneId, ResourceDetail, ResourceDetailLine, ResourceDetailSection } from "../../lib/k8s/types";
 
 export const INSPECTOR_TABS: Array<{ id: InspectorTab; label: string; hotkey: string }> = [
   { id: "summary", label: "Summary", hotkey: "s" },

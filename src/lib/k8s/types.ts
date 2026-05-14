@@ -111,6 +111,18 @@ export interface Notification {
   message: string;
 }
 
+export interface PodMetricEntry {
+  cpu: string;
+  memory: string;
+}
+
+export interface NodeMetricEntry {
+  cpu: string;
+  memory: string;
+  cpuPct: number;
+  memPct: number;
+}
+
 export interface AppState {
   activePane: PaneId;
   overlay?: OverlayId | undefined;

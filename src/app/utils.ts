@@ -9,7 +9,7 @@ import type {
   ResourceKind,
   ResourceListItem,
   ResourceRef,
-} from "../lib/k8s/k8s-contracts";
+} from "../lib/k8s/types";
 
 export type ActionId = "open-shell" | "port-forward" | "toggle-logs" | "delete";
 

@@ -11,7 +11,7 @@ import type {
   ResourceDetail,
   ResourceKind,
   ResourceListItem,
-} from "../lib/k8s/k8s-contracts";
+} from "../lib/k8s/types";
 
 export const DEFAULT_NAMESPACE = "default";
 

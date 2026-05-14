@@ -1,5 +1,5 @@
 import { GLYPHS, OVERLAY_SURFACE, TEXT_SUBTLE, toneStyles } from "../theme";
-import type { Notification } from "../../lib/k8s/k8s-contracts";
+import type { Notification } from "../../lib/k8s/types";
 
 export interface NotificationTrayProps {
   notifications: Notification[];

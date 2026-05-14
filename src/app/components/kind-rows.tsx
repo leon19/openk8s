@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { GLYPHS, KEY_HINT, ROW_SELECTED_ALT, TEXT_PRIMARY, TEXT_SUBTLE } from "../theme";
 import { kindDescription } from "../utils";
-import type { ResourceKind } from "../../lib/k8s/k8s-contracts";
+import type { ResourceKind } from "../../lib/k8s/types";
 
 export interface KindRowsProps {
   resourceKinds: ResourceKind[];

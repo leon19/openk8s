@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess } from "node:child_process";
 
 import { formatAge } from "../k8s/k8s-format";
 import { buildResourceDetail, type KubernetesResource } from "../k8s/resource-detail-builder";
@@ -11,14 +11,15 @@ import type {
   ResourceKind,
   ResourceListItem,
   ResourceRef,
-} from "../k8s/k8s-contracts";
+} from "../k8s/types";
+import { runCommand, runJson, runText, startPersistentProcess } from "./spawn-utils";
 
 const KUBECTL_TIMEOUT_MS = 15_000;
 
 export class KubectlService {
   async isAvailable(): Promise<boolean> {
     try {
-      await this.run({ args: ["version", "--client"] });
+      await runCommand({ command: "kubectl", args: ["version", "--client"], timeoutMs: KUBECTL_TIMEOUT_MS });
       return true;
     } catch {
       return false;
@@ -27,7 +28,7 @@ export class KubectlService {
 
   async isHelmAvailable(): Promise<boolean> {
     try {
-      await this.runHelm({ args: ["version", "--short"] });
+      await runCommand({ command: "helm", args: ["version", "--short"], timeoutMs: KUBECTL_TIMEOUT_MS });
       return true;
     } catch {
       return false;
@@ -35,8 +36,10 @@ export class KubectlService {
   }
 
   async listContexts(): Promise<ClusterContext[]> {
-    const parsed = await this.runJson<KubeConfigContextResponse>({
+    const parsed = await runJson<KubeConfigContextResponse>({
+      command: "kubectl",
       args: ["config", "view", "-o", "json"],
+      timeoutMs: KUBECTL_TIMEOUT_MS,
     });
     const current = parsed["current-context"];
 
@@ -47,8 +50,10 @@ export class KubectlService {
   }
 
   async listNamespaces(options: ListNamespacesOptions): Promise<NamespaceItem[]> {
-    const parsed = await this.runJson<NamespaceListResponse>({
+    const parsed = await runJson<NamespaceListResponse>({
+      command: "kubectl",
       args: ["--context", options.context, "get", "namespaces", "-o", "json"],
+      timeoutMs: KUBECTL_TIMEOUT_MS,
     });
 
     return (parsed.items ?? [])
@@ -59,7 +64,7 @@ export class KubectlService {
 
   async listResourceKinds(options: ListResourceKindsOptions): Promise<ResourceKind[]> {
     const [result, helmAvailable] = await Promise.all([
-      this.run({ args: ["--context", options.context, "api-resources", "--cached=false", "-o", "wide"] }),
+      runCommand({ command: "kubectl", args: ["--context", options.context, "api-resources", "--cached=false", "-o", "wide"], timeoutMs: KUBECTL_TIMEOUT_MS }),
       this.isHelmAvailable(),
     ]);
 
@@ -121,7 +126,7 @@ export class KubectlService {
 
     args.push("-o", "json");
 
-    const parsed = await this.runJson<GenericListResponse>({ args });
+    const parsed = await runJson<GenericListResponse>({ command: "kubectl", args, timeoutMs: KUBECTL_TIMEOUT_MS });
 
     let items = parsed.items ?? [];
 
@@ -166,9 +171,9 @@ export class KubectlService {
     yamlArgs.push("-o", "yaml");
 
     const [resource, yaml, describe] = await Promise.all([
-      this.runJson<KubernetesResource>({ args: jsonArgs }),
-      this.runText({ args: yamlArgs }),
-      this.runText({ args: describeArgs }).catch(() => ""),
+      runJson<KubernetesResource>({ command: "kubectl", args: jsonArgs, timeoutMs: KUBECTL_TIMEOUT_MS }),
+      runText({ command: "kubectl", args: yamlArgs, timeoutMs: KUBECTL_TIMEOUT_MS }),
+      runText({ command: "kubectl", args: describeArgs, timeoutMs: KUBECTL_TIMEOUT_MS }).catch(() => ""),
     ]);
 
     return buildResourceDetail({ resourceKind: options.resourceKind, resource, yaml, describe });
@@ -185,7 +190,7 @@ export class KubectlService {
 
     args.push("-o", "json");
 
-    const parsed = await this.runJson<EventListResponse>({ args });
+    const parsed = await runJson<EventListResponse>({ command: "kubectl", args, timeoutMs: KUBECTL_TIMEOUT_MS });
     const targetKind = normalizeKind(options.resourceRef.kind);
 
     return (parsed.items ?? [])
@@ -268,7 +273,7 @@ export class KubectlService {
 
     return {
       target: logTarget.target,
-      child: spawn("kubectl", args, { env: process.env, stdio: ["ignore", "pipe", "pipe"] }),
+      child: startPersistentProcess({ command: "kubectl", args, stdio: ["ignore", "pipe", "pipe"] }),
     };
   }
 
@@ -285,7 +290,7 @@ export class KubectlService {
 
     args.push("scale", normalizeResourceTarget(options.resourceRef), `--replicas=${options.replicas}`);
 
-    await this.runText({ args });
+    await runText({ command: "kubectl", args, timeoutMs: KUBECTL_TIMEOUT_MS });
   }
 
   async rolloutRestart(options: RolloutRestartOptions): Promise<void> {
@@ -301,7 +306,7 @@ export class KubectlService {
 
     args.push("rollout", "restart", normalizeResourceTarget(options.resourceRef));
 
-    await this.runText({ args });
+    await runText({ command: "kubectl", args, timeoutMs: KUBECTL_TIMEOUT_MS });
   }
 
   async deleteResource(options: DeleteResourceOptions): Promise<void> {
@@ -317,7 +322,7 @@ export class KubectlService {
 
     args.push("delete", normalizeResourceTarget(options.resourceRef));
 
-    await this.runText({ args });
+    await runText({ command: "kubectl", args, timeoutMs: KUBECTL_TIMEOUT_MS });
   }
 
   startShell(options: StartShellOptions): ChildProcess {
@@ -334,10 +339,7 @@ export class KubectlService {
     // sh -lc lets $SHELL expand inside the child shell, not this process
     args.push("exec", "-it", target, "--", "sh", "-lc", "exec ${SHELL:-/bin/sh}");
 
-    return spawn("kubectl", args, {
-      env: process.env,
-      stdio: "inherit",
-    });
+    return startPersistentProcess({ command: "kubectl", args, stdio: "inherit" });
   }
 
   editResource(options: EditResourceOptions): ChildProcess {
@@ -349,14 +351,12 @@ export class KubectlService {
 
     args.push("edit", normalizeResourceTarget(options.resourceRef));
 
-    return spawn("kubectl", args, {
-      env: process.env,
-      stdio: "inherit",
-    });
+    return startPersistentProcess({ command: "kubectl", args, stdio: "inherit" });
   }
 
   async helmUpgradeValues(options: HelmUpgradeValuesOptions): Promise<void> {
-    await this.runHelm({
+    await runCommand({
+      command: "helm",
       args: [
         "upgrade",
         options.name,
@@ -369,17 +369,20 @@ export class KubectlService {
         "-n",
         options.namespace,
       ],
+      timeoutMs: KUBECTL_TIMEOUT_MS,
     });
   }
 
   async getPodMetrics(options: { context: string; namespace: string }): Promise<PodMetricsMap> {
     try {
-      const raw = await this.runText({
+      const raw = await runText({
+        command: "kubectl",
         args: [
           "--context", options.context,
           "get", "--raw",
           `/apis/metrics.k8s.io/v1beta1/namespaces/${options.namespace}/pods`,
         ],
+        timeoutMs: KUBECTL_TIMEOUT_MS,
       });
       const parsed = JSON.parse(raw) as { items?: PodMetricsItem[] };
       const result: PodMetricsMap = {};
@@ -399,8 +402,8 @@ export class KubectlService {
   async getNodeMetrics(options: { context: string }): Promise<NodeMetricsMap> {
     try {
       const [metricsRaw, nodesRaw] = await Promise.all([
-        this.runText({ args: ["--context", options.context, "get", "--raw", "/apis/metrics.k8s.io/v1beta1/nodes"] }),
-        this.runText({ args: ["--context", options.context, "get", "nodes", "-o", "json"] }),
+        runText({ command: "kubectl", args: ["--context", options.context, "get", "--raw", "/apis/metrics.k8s.io/v1beta1/nodes"], timeoutMs: KUBECTL_TIMEOUT_MS }),
+        runText({ command: "kubectl", args: ["--context", options.context, "get", "nodes", "-o", "json"], timeoutMs: KUBECTL_TIMEOUT_MS }),
       ]);
       const metricsData = JSON.parse(metricsRaw) as { items?: NodeMetricsItem[] };
       const nodesData = JSON.parse(nodesRaw) as { items?: Array<{ metadata?: { name?: string }; status?: { allocatable?: { cpu?: string; memory?: string } } }> };
@@ -439,7 +442,7 @@ export class KubectlService {
       "--kube-context", options.context,
       "-n", options.namespace,
     ];
-    await this.runHelm({ args });
+    await runCommand({ command: "helm", args, timeoutMs: KUBECTL_TIMEOUT_MS });
   }
 
   helmUpgrade(options: HelmUpgradeOptions): ChildProcess {
@@ -451,7 +454,7 @@ export class KubectlService {
       "--kube-context", options.context,
       "-n", options.namespace,
     ];
-    return spawn("helm", args, { env: process.env, stdio: "inherit" });
+    return startPersistentProcess({ command: "helm", args, stdio: "inherit" });
   }
 
   startPortForward(options: StartPortForwardOptions): ChildProcess {
@@ -469,10 +472,7 @@ export class KubectlService {
 
     args.push("port-forward", target, `${options.localPort}:${options.remotePort}`);
 
-    return spawn("kubectl", args, {
-      env: process.env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    return startPersistentProcess({ command: "kubectl", args, stdio: ["ignore", "pipe", "pipe"] });
   }
 
   /** Returns true if kubectl scale is supported for the given resource kind. */
@@ -488,7 +488,7 @@ export class KubectlService {
   /** Fetches and base64-decodes a single key from a Kubernetes Secret. */
   async getSecretValue(options: GetSecretValueOptions): Promise<string> {
     const args = ["--context", options.context, "-n", options.namespace, "get", "secret", options.name, "-o", "json"];
-    const parsed = await this.runJson<SecretResponse>({ args });
+    const parsed = await runJson<SecretResponse>({ command: "kubectl", args, timeoutMs: KUBECTL_TIMEOUT_MS });
     const encoded = parsed.data?.[options.key];
 
     if (!encoded) {
@@ -501,7 +501,7 @@ export class KubectlService {
   /** Fetches and base64-decodes all keys from a Kubernetes Secret. */
   async getAllSecretValues(options: GetAllSecretValuesOptions): Promise<Record<string, string>> {
     const args = ["--context", options.context, "-n", options.namespace, "get", "secret", options.name, "-o", "json"];
-    const parsed = await this.runJson<SecretResponse>({ args });
+    const parsed = await runJson<SecretResponse>({ command: "kubectl", args, timeoutMs: KUBECTL_TIMEOUT_MS });
     const data = parsed.data ?? {};
 
     return Object.fromEntries(
@@ -511,7 +511,7 @@ export class KubectlService {
 
   private async listHelmReleases(options: ListResourcesOptions): Promise<ResourceListItem[]> {
     const args = ["list", "--kube-context", options.context, "-n", options.namespace, "-o", "json"];
-    const result = await this.runHelm({ args });
+    const result = await runCommand({ command: "helm", args, timeoutMs: KUBECTL_TIMEOUT_MS });
     const items = JSON.parse(result.stdout) as HelmListItem[];
 
     return items.map((item) => ({
@@ -530,8 +530,8 @@ export class KubectlService {
     const baseArgs = ["--kube-context", options.context, "-n", options.namespace];
 
     const [statusResult, valuesResult] = await Promise.all([
-      this.runHelm({ args: ["status", options.name, ...baseArgs, "-o", "json"] }),
-      this.runHelm({ args: ["get", "values", options.name, ...baseArgs] }),
+      runCommand({ command: "helm", args: ["status", options.name, ...baseArgs, "-o", "json"], timeoutMs: KUBECTL_TIMEOUT_MS }),
+      runCommand({ command: "helm", args: ["get", "values", options.name, ...baseArgs], timeoutMs: KUBECTL_TIMEOUT_MS }),
     ]);
 
     const status = JSON.parse(statusResult.stdout) as HelmStatusResponse;
@@ -582,120 +582,14 @@ export class KubectlService {
   }
 
   private async uninstallHelmRelease(options: DeleteResourceOptions): Promise<void> {
-    await this.runHelm({
+    await runCommand({
+      command: "helm",
       args: ["uninstall", options.resourceRef.name, "--kube-context", options.context, "-n", options.namespace],
+      timeoutMs: KUBECTL_TIMEOUT_MS,
     });
   }
 
-  private async runJson<T>(options: RunCommandOptions): Promise<T> {
-    const result = await this.run(options);
-    return JSON.parse(result.stdout) as T;
-  }
 
-  private async runText(options: RunCommandOptions): Promise<string> {
-    const result = await this.run(options);
-    return result.stdout;
-  }
-
-  private run(options: RunCommandOptions): Promise<KubectlCommandResult> {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const child = spawn("kubectl", options.args, { env: process.env, stdio: ["pipe", "pipe", "pipe"] });
-
-      const timeoutId = setTimeout(() => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        child.kill("SIGTERM");
-        reject(new Error(`kubectl ${options.args.slice(0, 4).join(" ")} timed out after ${KUBECTL_TIMEOUT_MS / 1_000}s`));
-      }, KUBECTL_TIMEOUT_MS);
-
-      let stdout = "";
-      let stderr = "";
-
-      child.stdout.on("data", (chunk: Buffer | string) => {
-        stdout += chunk.toString();
-      });
-
-      child.stderr.on("data", (chunk: Buffer | string) => {
-        stderr += chunk.toString();
-      });
-
-      child.on("error", (error) => {
-        clearTimeout(timeoutId);
-        settled = true;
-        reject(error);
-      });
-
-      child.on("close", (code) => {
-        clearTimeout(timeoutId);
-
-        if (settled) {
-          return;
-        }
-
-        if (code === 0) {
-          settled = true;
-          resolve({ stdout, stderr });
-          return;
-        }
-
-        settled = true;
-        reject(parseKubectlError(stderr, options.args));
-      });
-    });
-  }
-
-  private runHelm(options: RunCommandOptions): Promise<KubectlCommandResult> {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const child = spawn("helm", options.args, { env: process.env, stdio: ["pipe", "pipe", "pipe"] });
-
-      const timeoutId = setTimeout(() => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        child.kill("SIGTERM");
-        reject(new Error(`helm ${options.args.slice(0, 4).join(" ")} timed out after ${KUBECTL_TIMEOUT_MS / 1_000}s`));
-      }, KUBECTL_TIMEOUT_MS);
-
-      let stdout = "";
-      let stderr = "";
-
-      child.stdout.on("data", (chunk: Buffer | string) => {
-        stdout += chunk.toString();
-      });
-
-      child.stderr.on("data", (chunk: Buffer | string) => {
-        stderr += chunk.toString();
-      });
-
-      child.on("error", (error) => {
-        clearTimeout(timeoutId);
-        settled = true;
-        reject(error);
-      });
-
-      child.on("close", (code) => {
-        clearTimeout(timeoutId);
-
-        if (settled) {
-          return;
-        }
-
-        if (code === 0) {
-          settled = true;
-          resolve({ stdout, stderr });
-          return;
-        }
-
-        settled = true;
-        reject(new Error(stderr.trim() || `helm ${options.args.join(" ")} failed`));
-      });
-    });
-  }
 }
 
 export interface ListNamespacesOptions {
@@ -821,15 +715,6 @@ export interface GetAllSecretValuesOptions {
   context: string;
   namespace: string;
   name: string;
-}
-
-interface RunCommandOptions {
-  args: string[];
-}
-
-interface KubectlCommandResult {
-  stdout: string;
-  stderr: string;
 }
 
 interface KubeConfigContextResponse {

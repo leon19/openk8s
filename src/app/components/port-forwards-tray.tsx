@@ -2,7 +2,7 @@ import { TextAttributes } from "@opentui/core";
 
 import { DANGER, GLYPHS, KEY_HINT, OVERLAY_SURFACE, PANEL_BORDER, TEXT_PRIMARY, TEXT_SUBTLE } from "../theme";
 import { activePortForwardLabel } from "../utils";
-import type { ActivePortForward } from "../../lib/k8s/k8s-contracts";
+import type { ActivePortForward } from "../../lib/k8s/types";
 
 export interface PortForwardsTrayProps {
   forwards: ActivePortForward[];
