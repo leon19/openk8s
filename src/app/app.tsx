@@ -1045,7 +1045,7 @@ export function App() {
       }
     }
 
-    // Helm rollback overlay: Enter confirms, ESC falls through to generic close
+    // Helm rollback overlay: Enter confirms, ESC closes
     if (state.overlay === "helm-rollback") {
       if (key.name === "return" && activeResourceRef && state.activeContext) {
         const context = state.activeContext;
@@ -1067,6 +1067,9 @@ export function App() {
             setManualRefreshNonce((current) => current + 1);
           })
           .catch(toastError);
+      }
+      if (key.name === "escape") {
+        dispatch({ type: "setOverlay", overlay: undefined });
       }
       return;
     }
@@ -1628,6 +1631,35 @@ export function App() {
     deleteTargets,
   ]);
 
+  // Split footerHints across two rows so hints never overflow.
+  // Row 1: hints that fit alongside the status message.
+  // Row 2: remaining hints get the full inner width.
+  // Each badge: key.length + label.length + 3 chars; columnGap: 2 between items.
+  const { footerHintsRow1, footerHintsRow2 } = useMemo(() => {
+    const innerWidth = dims.width - 4; // 2 border + 2 padding
+    const statusLen = state.statusMessage.length;
+    const avail1 = Math.max(0, innerWidth - statusLen - 2); // row 1: after status + gap
+    const avail2 = innerWidth;                               // row 2: full width
+    const row1: [string, string][] = [];
+    const row2: [string, string][] = [];
+    let used1 = 0;
+    let used2 = 0;
+    for (const [key, label] of footerHints) {
+      const w = key.length + label.length + 3;
+      const gap1 = row1.length === 0 ? 0 : 2;
+      const gap2 = row2.length === 0 ? 0 : 2;
+      if (used1 + gap1 + w <= avail1) {
+        used1 += gap1 + w;
+        row1.push([key, label]);
+      } else if (used2 + gap2 + w <= avail2) {
+        used2 += gap2 + w;
+        row2.push([key, label]);
+      }
+      // else drop — can't fit either row
+    }
+    return { footerHintsRow1: row1, footerHintsRow2: row2 };
+  }, [footerHints, dims.width, state.statusMessage]);
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
@@ -1653,33 +1685,45 @@ export function App() {
         </text>
       </box>
 
-      {/* Footer bar — status left, hotkeys right */}
+      {/* Footer bar — status + hotkeys across two rows */}
       <box
         style={{
-          height: 3,
+          height: 4,
           border: true,
           borderColor: footerPalette.border,
           borderStyle: "rounded",
           backgroundColor: footerPalette.bg,
           paddingLeft: 1,
           paddingRight: 1,
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "center",
+          flexDirection: "column",
         }}
       >
-        <text fg={footerPalette.fg} attributes={TextAttributes.DIM}>
-          {state.statusMessage}
-        </text>
-        {/* Key-badge hotkey bar */}
-        <box style={{ flexDirection: "row", columnGap: 2 }}>
-          {footerHints.map(([key, label]) => (
-            <text key={`${key}:${label}`} fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-              {"["}
-              <span fg={KEY_HINT}>{key}</span>
-              {`] ${label}`}
-            </text>
-          ))}
+        {/* Row 1: status message left, first set of hints right */}
+        <box style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexGrow: 1 }}>
+          <text fg={footerPalette.fg} attributes={TextAttributes.DIM}>
+            {state.statusMessage}
+          </text>
+          <box style={{ flexDirection: "row", columnGap: 2 }}>
+            {footerHintsRow1.map(([key, label]) => (
+              <text key={`${key}:${label}`} fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+                {"["}
+                <span fg={KEY_HINT}>{key}</span>
+                {`] ${label}`}
+              </text>
+            ))}
+          </box>
+        </box>
+        {/* Row 2: overflow hints, right-aligned */}
+        <box style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexGrow: 1 }}>
+          <box style={{ flexDirection: "row", columnGap: 2 }}>
+            {footerHintsRow2.map(([key, label]) => (
+              <text key={`${key}:${label}`} fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+                {"["}
+                <span fg={KEY_HINT}>{key}</span>
+                {`] ${label}`}
+              </text>
+            ))}
+          </box>
         </box>
       </box>
 
@@ -1806,7 +1850,6 @@ export function App() {
               dispatch({ type: "setInspectorTab", tab });
             }}
           />
-          <box style={{ height: 1 }} />
           <InspectorBody
             activeTab={state.inspectorTab}
             detail={activeDetail}

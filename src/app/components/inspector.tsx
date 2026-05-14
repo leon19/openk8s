@@ -196,113 +196,121 @@ export function InspectorBody({
   onCopyText,
 }: InspectorBodyProps) {
   // YAML tab — scrollX enables horizontal scrolling (no maxWidth constraint on content).
-  // The 1-row gap between the tab underline and content is provided by the spacer <box>
-  // in app.tsx (shared with Summary/Events), so no extra paddingTop is needed here.
+  // The 1-row gap is a non-scrollable spacer inside the wrapper, before the scrollbox.
   if (activeTab === "yaml") {
     return (
-      <scrollbox
-        focused={active}
-        scrollX
-        horizontalScrollbarOptions={{ showArrows: false }}
-        onMouseDown={() => {
-          onActivate();
-          if (detail?.yaml) onCopyText(detail.yaml, "YAML");
-        }}
-        flexGrow={1}
-      >
-        <box style={{ flexDirection: "column", paddingRight: 1 }}>
-          {detail ? (
-            detail.yaml.split("\n").map((line, index) => {
-              const tokens = tokenizeYamlLine(line);
-              return (
-                <box key={`${index}:${line}`} style={{ flexDirection: "row" }}>
-                  {tokens.map((token, tokenIndex) => (
-                    <text key={tokenIndex} fg={token.fg} wrapMode="none">
-                      {token.text}
-                    </text>
-                  ))}
-                </box>
-              );
-            })
-          ) : detailStatus === "loading" ? (
-            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-              Loading YAML...
-            </text>
-          ) : (
-            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-              No YAML available
-            </text>
-          )}
-        </box>
-      </scrollbox>
+      <box style={{ flexGrow: 1, flexDirection: "column" }}>
+        <box style={{ height: 1 }} />
+        <scrollbox
+          focused={active}
+          scrollX
+          horizontalScrollbarOptions={{ showArrows: false }}
+          onMouseDown={() => {
+            onActivate();
+            if (detail?.yaml) onCopyText(detail.yaml, "YAML");
+          }}
+          flexGrow={1}
+        >
+          <box style={{ flexDirection: "column", paddingRight: 1 }}>
+            {detail ? (
+              detail.yaml.split("\n").map((line, index) => {
+                const tokens = tokenizeYamlLine(line);
+                return (
+                  <box key={`${index}:${line}`} style={{ flexDirection: "row" }}>
+                    {tokens.map((token, tokenIndex) => (
+                      <text key={tokenIndex} fg={token.fg} wrapMode="none">
+                        {token.text}
+                      </text>
+                    ))}
+                  </box>
+                );
+              })
+            ) : detailStatus === "loading" ? (
+              <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+                Loading YAML...
+              </text>
+            ) : (
+              <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+                No YAML available
+              </text>
+            )}
+          </box>
+        </scrollbox>
+      </box>
     );
   }
 
   // Describe tab — raw kubectl describe output with light colorization
   if (activeTab === "describe") {
     return (
-      <scrollbox
-        focused={active}
-        scrollX
-        horizontalScrollbarOptions={{ showArrows: false }}
-        onMouseDown={onActivate}
-        flexGrow={1}
-      >
-        <box style={{ flexDirection: "column", paddingRight: 1 }}>
-          {detail?.describe ? (
-            detail.describe.split("\n").map((line, index) => {
-              const tokens = tokenizeDescribeLine(line);
-              return (
-                <box key={`${index}:${line}`} style={{ flexDirection: "row" }}>
-                  {tokens.map((token, tokenIndex) => (
-                    <text key={tokenIndex} fg={token.fg} wrapMode="none">
-                      {token.text}
-                    </text>
-                  ))}
-                </box>
-              );
-            })
-          ) : detailStatus === "loading" ? (
-            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-              Loading describe output...
-            </text>
-          ) : (
-            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-              No describe output available
-            </text>
-          )}
-        </box>
-      </scrollbox>
+      <box style={{ flexGrow: 1, flexDirection: "column" }}>
+        <box style={{ height: 1 }} />
+        <scrollbox
+          focused={active}
+          scrollX
+          horizontalScrollbarOptions={{ showArrows: false }}
+          onMouseDown={onActivate}
+          flexGrow={1}
+        >
+          <box style={{ flexDirection: "column", paddingRight: 1 }}>
+            {detail?.describe ? (
+              detail.describe.split("\n").map((line, index) => {
+                const tokens = tokenizeDescribeLine(line);
+                return (
+                  <box key={`${index}:${line}`} style={{ flexDirection: "row" }}>
+                    {tokens.map((token, tokenIndex) => (
+                      <text key={tokenIndex} fg={token.fg} wrapMode="none">
+                        {token.text}
+                      </text>
+                    ))}
+                  </box>
+                );
+              })
+            ) : detailStatus === "loading" ? (
+              <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+                Loading describe output...
+              </text>
+            ) : (
+              <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+                No describe output available
+              </text>
+            )}
+          </box>
+        </scrollbox>
+      </box>
     );
   }
 
   // Summary / Events tabs
   return (
-    <scrollbox focused={active} onMouseDown={onActivate} flexGrow={1}>
-      <box style={{ flexDirection: "column", width: "100%", paddingRight: 1 }}>
-        {activeTab === "events" ? (
-          <EventList events={events} status={eventsStatus} />
-        ) : detail ? (
-          <DetailSectionsInternal
-            sections={detail.summarySections}
-            revealedIds={revealedDetailLineIds}
-            revealedSecretValues={revealedSecretValues}
-            onToggleReveal={onToggleReveal}
-            onCopyText={onCopyText}
-          />
-        ) : detailStatus === "loading" ? (
-          <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-            Loading resource detail...
-          </text>
-        ) : (
-          fallbackLines.map((line) => (
-            <text key={line} fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-              {line}
+    <box style={{ flexGrow: 1, flexDirection: "column" }}>
+      <box style={{ height: 1 }} />
+      <scrollbox focused={active} onMouseDown={onActivate} flexGrow={1}>
+        <box style={{ flexDirection: "column", width: "100%", paddingRight: 1 }}>
+          {activeTab === "events" ? (
+            <EventList events={events} status={eventsStatus} />
+          ) : detail ? (
+            <DetailSectionsInternal
+              sections={detail.summarySections}
+              revealedIds={revealedDetailLineIds}
+              revealedSecretValues={revealedSecretValues}
+              onToggleReveal={onToggleReveal}
+              onCopyText={onCopyText}
+            />
+          ) : detailStatus === "loading" ? (
+            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+              Loading resource detail...
             </text>
-          ))
-        )}
-      </box>
-    </scrollbox>
+          ) : (
+            fallbackLines.map((line) => (
+              <text key={line} fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+                {line}
+              </text>
+            ))
+          )}
+        </box>
+      </scrollbox>
+    </box>
   );
 }
 
