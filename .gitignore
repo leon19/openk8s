@@ -10,6 +10,9 @@ dist
 coverage
 *.lcov
 
+# local dev files
+.local
+
 # logs
 logs
 *.log
