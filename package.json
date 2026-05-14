@@ -1,10 +1,20 @@
 {
   "name": "openk8s",
-  "module": "src/index.tsx",
+  "version": "0.1.0",
+  "description": "A terminal UI for Kubernetes",
+  "license": "MIT",
   "type": "module",
-  "private": true,
+  "bin": {
+    "openk8s": "./bin/openk8s.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md"
+  ],
   "scripts": {
-    "dev": "bun run --watch src/index.tsx"
+    "dev": "bun run --watch src/index.tsx",
+    "build": "bun build --compile ./src/index.tsx --outfile dist/openk8s"
   },
   "devDependencies": {
     "@types/bun": "latest"
