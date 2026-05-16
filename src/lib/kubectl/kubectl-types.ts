@@ -217,12 +217,19 @@ export interface HelmStatusResponse {
   };
 }
 
-export interface ApiResourcesLine {
+export interface ApiResourcesResponse {
+  resources: ApiResourceItem[];
+}
+
+export interface ApiResourceItem {
   name: string;
-  shortNames: string[];
-  group: string;
+  singularName: string;
   namespaced: boolean;
+  group?: string;
+  version: string;
   kind: string;
+  verbs: string[];
+  shortNames?: string[];
 }
 
 export interface PodMetricsItem {

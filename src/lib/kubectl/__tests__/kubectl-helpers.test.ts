@@ -11,6 +11,7 @@ import {
   curatedKinds,
 } from "../kubectl-helpers";
 import type { ResourceRef, ResourceKind } from "../../k8s/types";
+import type { ApiResourceItem } from "../kubectl-types";
 
 // ── normalizeKind ────────────────────────────────────────────────────────────
 
@@ -200,6 +201,101 @@ describe("resourceSummary", () => {
 
   test("Default empty summary", () => {
     expect(resourceSummary({ kind: "ConfigMap" } as any)).toBe("");
+  });
+});
+
+// ── api-resources JSON mapping ────────────────────────────────────────────────
+
+describe("api-resources JSON to ResourceKind mapping", () => {
+  test("maps core resource (no group) with undefined group", () => {
+    const items: ApiResourceItem[] = [
+      { name: "pods", singularName: "pod", namespaced: true, version: "v1", kind: "Pod", verbs: ["list"], shortNames: ["po"] },
+    ];
+
+    const kinds = items.map((item) => ({
+      name: item.name,
+      namespaced: item.namespaced,
+      group: item.group || undefined,
+      shortNames: item.shortNames ?? [],
+    }));
+
+    expect(kinds).toEqual([
+      { name: "pods", namespaced: true, group: undefined, shortNames: ["po"] },
+    ]);
+  });
+
+  test("maps namespaced resource with API group", () => {
+    const items: ApiResourceItem[] = [
+      { name: "deployments", singularName: "deployment", namespaced: true, group: "apps", version: "v1", kind: "Deployment", verbs: ["list"], shortNames: ["deploy"] },
+    ];
+
+    const kinds = items.map((item) => ({
+      name: item.name,
+      namespaced: item.namespaced,
+      group: item.group || undefined,
+      shortNames: item.shortNames ?? [],
+    }));
+
+    expect(kinds).toEqual([
+      { name: "deployments", namespaced: true, group: "apps", shortNames: ["deploy"] },
+    ]);
+  });
+
+  test("maps resource without shortNames to empty array", () => {
+    const items: ApiResourceItem[] = [
+      { name: "bindings", singularName: "binding", namespaced: true, version: "v1", kind: "Binding", verbs: ["create"] },
+    ];
+
+    const kinds = items.map((item) => ({
+      name: item.name,
+      namespaced: item.namespaced,
+      group: item.group || undefined,
+      shortNames: item.shortNames ?? [],
+    }));
+
+    expect(kinds).toEqual([
+      { name: "bindings", namespaced: true, group: undefined, shortNames: [] },
+    ]);
+  });
+
+  test("maps cluster-scoped resource", () => {
+    const items: ApiResourceItem[] = [
+      { name: "nodes", singularName: "node", namespaced: false, version: "v1", kind: "Node", verbs: ["list"], shortNames: ["no"] },
+    ];
+
+    const kinds = items.map((item) => ({
+      name: item.name,
+      namespaced: item.namespaced,
+      group: item.group || undefined,
+      shortNames: item.shortNames ?? [],
+    }));
+
+    expect(kinds).toEqual([
+      { name: "nodes", namespaced: false, group: undefined, shortNames: ["no"] },
+    ]);
+  });
+
+  test("passes through to curatedKinds correctly", () => {
+    const items: ApiResourceItem[] = [
+      { name: "services", singularName: "service", namespaced: true, version: "v1", kind: "Service", verbs: ["list"], shortNames: ["svc"] },
+      { name: "pods", singularName: "pod", namespaced: true, version: "v1", kind: "Pod", verbs: ["list"], shortNames: ["po"] },
+      { name: "deployments", singularName: "deployment", namespaced: true, group: "apps", version: "v1", kind: "Deployment", verbs: ["list"], shortNames: ["deploy"] },
+      { name: "pods.metrics.k8s.io", singularName: "podmetrics", namespaced: true, group: "metrics.k8s.io", version: "v1beta1", kind: "PodMetrics", verbs: ["get", "list"], shortNames: [] },
+    ];
+
+    const kinds = items.map((item) => ({
+      name: item.name,
+      namespaced: item.namespaced,
+      group: item.group || undefined,
+      shortNames: item.shortNames ?? [],
+    }));
+
+    const curated = curatedKinds(kinds);
+
+    // metrics.k8s.io/podmetrics should be filtered out by curatedKinds
+    expect(curated.find((k) => k.name === "pods.metrics.k8s.io")).toBeUndefined();
+    // core pods should be included
+    expect(curated.find((k) => k.name === "pods")).toBeDefined();
   });
 });
 

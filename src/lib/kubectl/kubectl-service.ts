@@ -50,7 +50,7 @@ import type {
   SecretResponse,
   HelmListItem,
   HelmStatusResponse,
-  ApiResourcesLine,
+  ApiResourcesResponse,
   PodMetricsItem,
   NodeMetricsItem,
   AllocatableCapacity,
@@ -132,40 +132,16 @@ export class KubectlService {
 
   async listResourceKinds(options: ListResourceKindsOptions): Promise<ResourceKind[]> {
     const [result, helmAvailable] = await Promise.all([
-      runCommand({ command: "kubectl", args: ["--context", options.context, "api-resources", "--cached=false", "-o", "wide"], timeoutMs: KUBECTL_TIMEOUT_MS }),
+      runJson<ApiResourcesResponse>({ command: "kubectl", args: ["--context", options.context, "api-resources", "--cached=false", "-o", "json"], timeoutMs: KUBECTL_TIMEOUT_MS }),
       this.isHelmAvailable(),
     ]);
 
-    const lines = result.stdout
-      .split("\n")
-      .map((line) => line.trimEnd())
-      .filter(Boolean);
-
-    const dataLines = lines.slice(1);
-    const parsed = dataLines
-      .map((line): ApiResourcesLine | undefined => {
-        const columns = line.split(/\s{2,}/).map((part) => part.trim());
-        const [name, shortNamesText = "", groupText = "", namespacedText = "", kindText = ""] = columns;
-
-        if (columns.length < 5 || !name || !namespacedText || !kindText) {
-          return undefined;
-        }
-
-        return {
-          name,
-          shortNames: shortNamesText === "<none>" ? [] : shortNamesText.split(","),
-          group: groupText === "<none>" ? "" : groupText,
-          namespaced: namespacedText === "true",
-          kind: kindText,
-        };
-      })
-      .filter((value): value is ApiResourcesLine => value !== undefined)
-      .map((value) => ({
-        name: value.name,
-        namespaced: value.namespaced,
-        group: value.group || undefined,
-        shortNames: value.shortNames,
-      }));
+    const parsed = (result.resources ?? []).map((item) => ({
+      name: item.name,
+      namespaced: item.namespaced,
+      group: item.group || undefined,
+      shortNames: item.shortNames ?? [],
+    }));
 
     const curated = curatedKinds(parsed);
 
