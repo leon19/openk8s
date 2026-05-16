@@ -22,11 +22,13 @@ import {
 import {
   currentKindLabel,
   filterResources,
+  formatClusterName,
   nextVisibleResourceName,
   resourcePreview,
   selectedForwardsForRef,
   selectedRef,
   statusLine,
+  truncate,
 } from "./utils";
 import { usePollingTick } from "./use-polling-tick";
 import { useFooterHints, useFooterHintRows } from "./use-footer-hints";
@@ -365,14 +367,18 @@ export function App() {
             padding: 1,
           }}
         >
-          <text fg={TEXT_PRIMARY}>
-            <span fg={KEY_HINT}>{GLYPHS.cluster}</span>
-            {` ${state.activeContext ?? "none"}`}
-          </text>
-          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-            <span fg={KEY_HINT}>{GLYPHS.ns}</span>
-            {` ${state.activeNamespace}`}
-          </text>
+          <box style={{ width: "100%" }}>
+            <text fg={TEXT_PRIMARY}>
+              <span fg={KEY_HINT}>{GLYPHS.cluster}</span>
+              {` ${formatClusterName(state.activeContext ?? "none", 26)}`}
+            </text>
+          </box>
+          <box style={{ width: "100%" }}>
+            <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+              <span fg={KEY_HINT}>{GLYPHS.ns}</span>
+              {` ${truncate(state.activeNamespace, 26)}`}
+            </text>
+          </box>
           <KindRows
             resourceKinds={state.resourceKinds}
             selectedKind={state.selectedKind}

@@ -18,6 +18,8 @@ import {
   defaultNamespace,
   selectedRef,
   selectedForwardsForRef,
+  truncate,
+  formatClusterName,
 } from "../utils";
 import type { ResourceListItem, ActivePortForward, ResourceDetail, NamespaceItem, ResourceKind } from "../../lib/k8s/types";
 
@@ -330,6 +332,58 @@ describe("selectedRef", () => {
 
   test("returns undefined when neither", () => {
     expect(selectedRef({})).toBeUndefined();
+  });
+});
+
+// ── truncate ──────────────────────────────────────────────────────────────────
+
+describe("truncate", () => {
+  test("returns string as-is when within limit", () => {
+    expect(truncate("hello", 10)).toBe("hello");
+  });
+
+  test("truncates with ellipsis when over limit", () => {
+    expect(truncate("hello world", 5)).toBe("hell\u2026");
+  });
+
+  test("handles empty string", () => {
+    expect(truncate("", 5)).toBe("");
+  });
+
+  test("handles exact match", () => {
+    expect(truncate("hello", 5)).toBe("hello");
+  });
+
+  test("handles single-char limit", () => {
+    expect(truncate("ab", 1)).toBe("\u2026");
+  });
+});
+
+// ── formatClusterName ─────────────────────────────────────────────────────────
+
+describe("formatClusterName", () => {
+  test("formats EKS ARN", () => {
+    expect(formatClusterName("arn:aws:eks:us-east-1:123456789012:cluster/my-cluster", 30)).toBe("aws/eks/my-cluster");
+  });
+
+  test("truncates long EKS cluster name", () => {
+    expect(formatClusterName("arn:aws:eks:us-east-1:123456789012:cluster/this-name-is-way-too-long", 20)).toBe("aws/eks/this-name-i\u2026");
+  });
+
+  test("passes through non-ARN names", () => {
+    expect(formatClusterName("minikube", 30)).toBe("minikube");
+  });
+
+  test("truncates long non-ARN names", () => {
+    expect(formatClusterName("this-context-name-is-very-long", 15)).toBe("this-context-n\u2026");
+  });
+
+  test("handles empty string", () => {
+    expect(formatClusterName("", 10)).toBe("");
+  });
+
+  test("handles EKS name with hyphens and dots", () => {
+    expect(formatClusterName("arn:aws:eks:eu-west-2:123456789012:cluster/prod.blue-123", 30)).toBe("aws/eks/prod.blue-123");
   });
 });
 

@@ -260,6 +260,22 @@ export function selectedRef(options: SelectedRefOptions): ResourceRef | undefine
   return options.resource?.ref;
 }
 
+const EKS_ARN_RE = /^arn:aws:eks:[^:]+:\d{12}:cluster\/(.+)$/;
+
+export function truncate(s: string, maxLen: number): string {
+  if (s.length <= maxLen) return s;
+  return s.slice(0, maxLen - 1) + "\u2026";
+}
+
+export function formatClusterName(name: string, maxLen: number): string {
+  const match = name.match(EKS_ARN_RE);
+  if (match) {
+    const label = `aws/eks/${match[1]}`;
+    return truncate(label, maxLen);
+  }
+  return truncate(name, maxLen);
+}
+
 export function selectedForwardsForRef(options: SelectedForwardsForRefOptions): ActivePortForward[] {
   if (!options.ref) {
     return [];
