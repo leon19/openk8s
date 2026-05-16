@@ -28,8 +28,6 @@ export function useDataFetching(
   selectedResourceDetailRef.current = state.selectedResourceDetail;
   const eventsLengthRef = useRef(state.events.length);
   eventsLengthRef.current = state.events.length;
-  const lastLoadedResourceKeyRef = useRef<string | undefined>(undefined);
-
   // Clamp visible selection to the filtered list when filter changes
   useEffect(() => {
     const nextSelection = nextVisibleResourceName({
@@ -187,10 +185,7 @@ export function useDataFetching(
     let cancelled = false;
 
     async function loadResources(): Promise<void> {
-      const resourceKey = `${activeContext}:${activeNamespace}:${activeKind.name}`;
-      if (lastLoadedResourceKeyRef.current !== resourceKey && resourcesLengthRef.current > 0) {
-        dispatch({ type: "setResourcesStatus", status: "loading" });
-      }
+      dispatch({ type: "setResourcesStatus", status: "loading" });
 
       try {
         const resources = await kubectl.listResources({
@@ -202,8 +197,6 @@ export function useDataFetching(
         if (cancelled) {
           return;
         }
-
-        lastLoadedResourceKeyRef.current = resourceKey;
 
         const preservedSelection = resources.find(
           (resource) => resource.ref.name === selectedResourceNameRef.current,

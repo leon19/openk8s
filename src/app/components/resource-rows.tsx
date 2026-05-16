@@ -49,6 +49,11 @@ export function ResourceRows({
         </text>
       ) : (
       <box style={{ flexDirection: "column", width: "100%" }}>
+        {status === "loading" ? (
+          <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+            {"\u27F3 Refreshing..."}
+          </text>
+        ) : null}
         {resources.map((resource) => {
           const selected = resource.ref.name === selectedName;
           const marked = selectedNames.includes(resource.ref.name);
