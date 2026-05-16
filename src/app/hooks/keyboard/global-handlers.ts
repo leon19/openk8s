@@ -1,3 +1,4 @@
+import { abortRunningProcesses } from "../../../lib/kubectl/spawn-utils";
 import type { AppAction } from "../../app-actions";
 import type { AppState, ResourceRef, ResourceKind, ResourceDetail, NotificationTone } from "../../../lib/k8s/types";
 import { statusLine } from "../../utils";
@@ -7,6 +8,7 @@ export function handleCtrlC(
   renderer: { destroy: () => void },
 ): boolean {
   if (key.ctrl && key.name === "c") {
+    abortRunningProcesses();
     renderer.destroy();
     return true;
   }

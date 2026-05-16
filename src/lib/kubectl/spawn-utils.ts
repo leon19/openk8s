@@ -1,6 +1,15 @@
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+let shutdownController: AbortController | undefined;
+
+export function setAbortController(controller: AbortController): void {
+  shutdownController = controller;
+}
+
+export function abortRunningProcesses(): void {
+  shutdownController?.abort();
+}
 
 export interface RunCommandOptions {
   command: string;
@@ -27,6 +36,24 @@ export function runCommand(options: RunCommandOptions): Promise<CommandResult> {
       child.kill("SIGTERM");
       reject(new Error(`${options.command} ${options.args.slice(0, 4).join(" ")} timed out after ${timeoutMs / 1_000}s`));
     }, timeoutMs);
+
+    const onShutdown = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timeoutId);
+      child.kill("SIGTERM");
+      reject(new Error("Application shutting down"));
+    };
+
+    if (shutdownController) {
+      if (shutdownController.signal.aborted) {
+        onShutdown();
+        return;
+      }
+      shutdownController.signal.addEventListener("abort", onShutdown, { once: true });
+    }
 
     let stdout = "";
     let stderr = "";
