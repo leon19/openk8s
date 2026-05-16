@@ -12,7 +12,7 @@ openk8s is a keyboard-driven TUI for browsing and managing Kubernetes clusters, 
 
 | Tool | Required | Notes |
 |------|----------|-------|
-| [kubectl](https://kubernetes.io/docs/tasks/tools/) | yes | Must be configured with a valid kubeconfig |
+| [kubectl](https://kubernetes.io/docs/tasks/tools/) | yes | >= 1.36.1, must be configured with a valid kubeconfig |
 | [helm](https://helm.sh/) | no | Enables HelmRelease management |
 | [bun](https://bun.sh/) | yes | Required at runtime to execute the app |
 
