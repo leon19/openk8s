@@ -14,32 +14,29 @@ openk8s is a keyboard-driven TUI for browsing and managing Kubernetes clusters, 
 |------|----------|-------|
 | [kubectl](https://kubernetes.io/docs/tasks/tools/) | yes | Must be configured with a valid kubeconfig |
 | [helm](https://helm.sh/) | no | Enables HelmRelease management |
-| [bun](https://bun.sh/) | dev-only | Only needed for source install / npm install |
+| [bun](https://bun.sh/) | yes | Required at runtime to execute the app |
 
 ## Installation
 
-### Standalone binary (no runtime needed)
-
-```bash
-# Download the latest release from the releases page, or build yourself:
-bun run build
-./dist/openk8s
-```
-
-### npm / bunx
+### npm (requires bun at runtime)
 
 ```bash
 npm install -g openk8s
-# or
+openk8s
+```
+
+### bunx (no install needed)
+
+```bash
 bunx openk8s
 ```
 
 ### From source
 
 ```bash
-git clone https://github.com/anomalyco/openk8s
+git clone https://github.com/leon19/openk8s
 cd openk8s
-bun install
+npm install
 bun run dev
 ```
 
