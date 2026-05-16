@@ -10,3 +10,4 @@ jobs:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@v2
       - run: npm ci
+      - run: bun test

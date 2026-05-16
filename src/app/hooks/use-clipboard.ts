@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { useCallback } from "react";
 
-import type { AppAction } from "../app-state";
+import type { AppAction } from "../app-actions";
 import type { NotificationTone } from "../../lib/k8s/types";
 import { loadError } from "../utils";
 

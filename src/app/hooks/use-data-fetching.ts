@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
-import type { AppAction } from "../app-state";
+import type { AppAction } from "../app-actions";
 import type { AppState } from "../../lib/k8s/types";
 import type { ResourceKind, ResourceListItem, ResourceRef } from "../../lib/k8s/types";
 import { defaultNamespace, loadError, nextVisibleResourceName } from "../utils";

@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import type { ChildProcess } from "node:child_process";
 
-import type { AppAction } from "../app-state";
+import type { AppAction } from "../app-actions";
 import type { ActivePortForward, ResourceDetail, ResourceRef } from "../../lib/k8s/types";
 import type { StartPortForwardLifecycleOptions } from "../utils";
 import { portForwardId, statusLine } from "../utils";

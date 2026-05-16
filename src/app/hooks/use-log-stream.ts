@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ChildProcess } from "node:child_process";
 
-import type { AppAction } from "../app-state";
+import type { AppAction } from "../app-actions";
 import type { AppState, LoadStatus } from "../../lib/k8s/types";
 import { loadError } from "../utils";
 import { KubectlService } from "../../lib/kubectl/kubectl-service";

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { ChildProcess } from "node:child_process";
 
-import type { AppAction } from "../app-state";
+import type { AppAction } from "../app-actions";
 import type { AppState } from "../../lib/k8s/types";
 import type { ResourceRef } from "../../lib/k8s/types";
 import { savePersistedState } from "../persistence";

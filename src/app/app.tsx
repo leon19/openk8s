@@ -1,4 +1,4 @@
-import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
+import { type ScrollBoxRenderable } from "@opentui/core";
 import { useRenderer, useTerminalDimensions } from "@opentui/react";
 import { useCallback, useMemo, useReducer, useRef, useState } from "react";
 
@@ -14,12 +14,10 @@ import {
   PANEL_BORDER_ACTIVE,
   RESOURCE_SURFACE,
   SURFACE,
-  SURFACE_ACCENT,
   TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SUBTLE,
   paneBorder,
-  toneStyles,
 } from "./theme";
 import {
   currentKindLabel,
@@ -31,9 +29,12 @@ import {
   statusLine,
 } from "./utils";
 import { usePollingTick } from "./use-polling-tick";
+import { useFooterHints, useFooterHintRows } from "./use-footer-hints";
 import { InspectorBody, InspectorTabs, INSPECTOR_TABS } from "./components/inspector";
 import { KindRows } from "./components/kind-rows";
 import { ResourceRows } from "./components/resource-rows";
+import { Header } from "./components/header";
+import { Footer } from "./components/footer";
 import {
   DeleteConfirmOverlay,
   HelmRollbackOverlay,
@@ -47,13 +48,7 @@ import {
 import { PortForwardsTray } from "./components/port-forwards-tray";
 import { NotificationTray } from "./components/notification-tray";
 import { KubectlService } from "../lib/kubectl/kubectl-service";
-import type {
-  ClusterContext,
-  NamespaceItem,
-  OverlayId,
-  PaneId,
-  ResourceDetailLine,
-} from "../lib/k8s/types";
+import type { ClusterContext, NamespaceItem, OverlayId, PaneId, ResourceDetailLine } from "../lib/k8s/types";
 import type { NotificationTone } from "../lib/k8s/types";
 
 import { useClipboard } from "./hooks/use-clipboard";
@@ -198,7 +193,13 @@ export function App() {
     [state.activePortForwards],
   );
 
-  const footerPalette = toneStyles("neutral");
+  const selectedKindLabel = useMemo(
+    () => currentKindLabel({ resourceKinds: state.resourceKinds, selectedKind: state.selectedKind }),
+    [state.resourceKinds, state.selectedKind],
+  );
+
+  const footerHints = useFooterHints(filterMode, state, activeResourceRef, activeDetail, selectedResourcePortForwards, deleteTargets, kubectl);
+  const { footerHintsRow1, footerHintsRow2 } = useFooterHintRows(footerHints, dims.width);
 
   // ── Hooks ─────────────────────────────────────────────────────────────────
 
@@ -334,168 +335,19 @@ export function App() {
             }))
           : [];
 
-  // ── Footer hints (context-aware) ─────────────────────────────────────────
-
-  const footerHints = useMemo((): [string, string][] => {
-    // Filter mode: only show filter-specific controls
-    if (filterMode) {
-      return [
-        [GLYPHS.enter, "confirm"],
-        [GLYPHS.esc, "cancel"],
-        ["^U", "clear"],
-      ];
-    }
-
-    const isHelm = activeResourceRef?.kind.toLowerCase() === "helmreleases";
-    const hasResource = Boolean(activeResourceRef);
-    const hasPortForwards =
-      (activeDetail?.portForwards?.length ?? 0) > 0 || selectedResourcePortForwards.length > 0;
-
-    // Clusters pane: kind-list navigation only
-    if (state.activePane === "clusters") {
-      return [
-        [GLYPHS.tab, "panes"],
-        ["↑↓", "kinds"],
-        ["R", "refresh"],
-      ];
-    }
-
-    // Inspector pane: navigation back, refresh
-    if (state.activePane === "inspector") {
-      return [
-        [GLYPHS.tab, "panes"],
-        ["←", "back"],
-        ["R", "refresh"],
-      ];
-    }
-
-    // Resources pane — base hints always present
-    const hints: [string, string][] = [
-      [GLYPHS.tab, "panes"],
-      ["↑↓", "navigate"],
-      ["/", "filter"],
-      ["R", "refresh"],
-    ];
-
-    if (!hasResource) return hints;
-
-    if (isHelm) {
-      hints.push(
-        ["E", "edit values"],
-        ...(deleteTargets.length > 0 ? [["D", "delete"] as [string, string]] : []),
-        ["B", "rollback"],
-        ["U", "upgrade"],
-      );
-    } else {
-      hints.push(["L", "logs"], ["E", "edit"], ["X", "shell"]);
-      if (hasPortForwards) hints.push(["F", "forward"]);
-      if (deleteTargets.length > 0) hints.push(["D", "delete"]);
-      if (activeResourceRef && kubectl.canScale(activeResourceRef)) hints.push(["⇧S", "scale"]);
-      if (activeResourceRef && kubectl.canRolloutRestart(activeResourceRef)) hints.push(["⇧R", "restart"]);
-    }
-
-    return hints;
-  }, [
-    filterMode,
-    state.activePane,
-    activeResourceRef,
-    activeDetail,
-    selectedResourcePortForwards,
-    deleteTargets,
-  ]);
-
-  // Split footerHints across two rows so hints never overflow.
-  // Row 1: primary hints, Row 2: overflow hints.
-  // Each badge: key.length + label.length + 3 chars; columnGap: 2 between items.
-  const { footerHintsRow1, footerHintsRow2 } = useMemo(() => {
-    const innerWidth = dims.width - 4; // 2 border + 2 padding
-    const avail1 = innerWidth;
-    const avail2 = innerWidth;
-    const row1: [string, string][] = [];
-    const row2: [string, string][] = [];
-    let used1 = 0;
-    let used2 = 0;
-    for (const [key, label] of footerHints) {
-      const w = key.length + label.length + 3;
-      const gap1 = row1.length === 0 ? 0 : 2;
-      const gap2 = row2.length === 0 ? 0 : 2;
-      if (used1 + gap1 + w <= avail1) {
-        used1 += gap1 + w;
-        row1.push([key, label]);
-      } else if (used2 + gap2 + w <= avail2) {
-        used2 += gap2 + w;
-        row2.push([key, label]);
-      }
-      // else drop — can't fit either row
-    }
-    return { footerHintsRow1: row1, footerHintsRow2: row2 };
-  }, [footerHints, dims.width]);
-
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <box style={{ flexDirection: "column", flexGrow: 1, backgroundColor: SURFACE }}>
-      {/* Header bar */}
-      <box
-        onMouseDown={() => dispatch({ type: "setActivePane", pane: "clusters" })}
-        style={{
-          height: 3,
-          border: true,
-          borderColor: PANEL_BORDER,
-          borderStyle: "rounded",
-          backgroundColor: SURFACE_ACCENT,
-          paddingLeft: 1,
-          paddingRight: 1,
-          justifyContent: "center",
-          alignItems: "center",
-          flexDirection: "row",
-        }}
-      >
-        <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-          {state.activeContext
-            ? `${state.activeContext} / ${state.activeNamespace} / ${selectedKind?.name ?? "..."}`
-            : state.statusMessage}
-        </text>
-      </box>
+      <Header
+        activeContext={state.activeContext}
+        activeNamespace={state.activeNamespace}
+        selectedKindLabel={selectedKindLabel}
+        statusMessage={state.statusMessage}
+        onActivate={() => dispatch({ type: "setActivePane", pane: "clusters" })}
+      />
 
-      {/* Footer bar — status + hotkeys across two rows */}
-      <box
-        style={{
-          height: 4,
-          border: true,
-          borderColor: footerPalette.border,
-          borderStyle: "rounded",
-          backgroundColor: footerPalette.bg,
-          paddingLeft: 1,
-          paddingRight: 1,
-          flexDirection: "column",
-        }}
-      >
-        {/* Row 1: first set of key hints */}
-        <box style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexGrow: 1 }}>
-          <box style={{ flexDirection: "row", columnGap: 2 }}>
-            {footerHintsRow1.map(([key, label]) => (
-              <text key={`${key}:${label}`} fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-                {"["}
-                <span fg={KEY_HINT}>{key}</span>
-                {`] ${label}`}
-              </text>
-            ))}
-          </box>
-        </box>
-        {/* Row 2: overflow hints, right-aligned */}
-        <box style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexGrow: 1 }}>
-          <box style={{ flexDirection: "row", columnGap: 2 }}>
-            {footerHintsRow2.map(([key, label]) => (
-              <text key={`${key}:${label}`} fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-                {"["}
-                <span fg={KEY_HINT}>{key}</span>
-                {`] ${label}`}
-              </text>
-            ))}
-          </box>
-        </box>
-      </box>
+      <Footer hintRows={[footerHintsRow1, footerHintsRow2]} />
 
       {/* Main content area */}
       <box style={{ flexGrow: 1, flexDirection: "row", columnGap: 1, padding: 1, backgroundColor: SURFACE }}>
@@ -538,7 +390,7 @@ export function App() {
 
         {/* Resources pane */}
         <box
-          title={`${PANE_TITLES.resources}: ${currentKindLabel({ resourceKinds: state.resourceKinds, selectedKind: state.selectedKind })}`}
+          title={`${PANE_TITLES.resources}: ${selectedKindLabel}`}
           onMouseDown={() => dispatch({ type: "setActivePane", pane: "resources" })}
           style={{
             flexGrow: 1,
@@ -569,7 +421,7 @@ export function App() {
               flexDirection: "row",
             }}
           >
-            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+            <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
               Filter:
             </text>
             <input
