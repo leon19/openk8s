@@ -381,7 +381,7 @@ export function useAppKeyboard(
     }
 
     if (key.name === "r" && !key.shift) {
-      dispatch({ type: "setStatusMessage", message: "Refreshing current view" });
+      toast("info", "Refreshing current view");
       setManualRefreshNonce((current) => current + 1);
       return;
     }

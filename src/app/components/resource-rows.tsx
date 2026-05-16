@@ -41,16 +41,13 @@ export function ResourceRows({
     }
   }, [selectedName, resources]);
 
-  if (resources.length === 0) {
-    return (
-      <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-        {resourceEmptyState(status, filter)}
-      </text>
-    );
-  }
-
   return (
     <scrollbox ref={scrollRef} onMouseDown={onActivate} style={{ flexGrow: 1 }}>
+      {resources.length === 0 ? (
+        <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+          {resourceEmptyState(status, filter)}
+        </text>
+      ) : (
       <box style={{ flexDirection: "column", width: "100%" }}>
         {resources.map((resource) => {
           const selected = resource.ref.name === selectedName;
@@ -117,6 +114,7 @@ export function ResourceRows({
           );
         })}
       </box>
+      )}
     </scrollbox>
   );
 }

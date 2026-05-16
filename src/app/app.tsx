@@ -205,7 +205,6 @@ export function App() {
   const toast = useCallback((tone: NotificationTone, message: string): void => {
     const id = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     dispatch({ type: "pushNotification", notification: { id, tone, message } });
-    dispatch({ type: "setStatusMessage", message });
     const timer = setTimeout(() => {
       notificationTimersRef.current.delete(id);
       dispatch({ type: "dismissNotification", id });
@@ -406,14 +405,12 @@ export function App() {
   ]);
 
   // Split footerHints across two rows so hints never overflow.
-  // Row 1: hints that fit alongside the status message.
-  // Row 2: remaining hints get the full inner width.
+  // Row 1: primary hints, Row 2: overflow hints.
   // Each badge: key.length + label.length + 3 chars; columnGap: 2 between items.
   const { footerHintsRow1, footerHintsRow2 } = useMemo(() => {
     const innerWidth = dims.width - 4; // 2 border + 2 padding
-    const statusLen = state.statusMessage.length;
-    const avail1 = Math.max(0, innerWidth - statusLen - 2); // row 1: after status + gap
-    const avail2 = innerWidth;                               // row 2: full width
+    const avail1 = innerWidth;
+    const avail2 = innerWidth;
     const row1: [string, string][] = [];
     const row2: [string, string][] = [];
     let used1 = 0;
@@ -432,7 +429,7 @@ export function App() {
       // else drop — can't fit either row
     }
     return { footerHintsRow1: row1, footerHintsRow2: row2 };
-  }, [footerHints, dims.width, state.statusMessage]);
+  }, [footerHints, dims.width]);
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -455,7 +452,9 @@ export function App() {
         }}
       >
         <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-          {state.statusMessage}
+          {state.activeContext
+            ? `${state.activeContext} / ${state.activeNamespace} / ${selectedKind?.name ?? "..."}`
+            : state.statusMessage}
         </text>
       </box>
 
@@ -472,11 +471,8 @@ export function App() {
           flexDirection: "column",
         }}
       >
-        {/* Row 1: status message left, first set of hints right */}
-        <box style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexGrow: 1 }}>
-          <text fg={footerPalette.fg} attributes={TextAttributes.DIM}>
-            {state.statusMessage}
-          </text>
+        {/* Row 1: first set of key hints */}
+        <box style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexGrow: 1 }}>
           <box style={{ flexDirection: "row", columnGap: 2 }}>
             {footerHintsRow1.map(([key, label]) => (
               <text key={`${key}:${label}`} fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>

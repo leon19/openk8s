@@ -28,6 +28,7 @@ export function useDataFetching(
   selectedResourceDetailRef.current = state.selectedResourceDetail;
   const eventsLengthRef = useRef(state.events.length);
   eventsLengthRef.current = state.events.length;
+  const lastLoadedResourceKeyRef = useRef<string | undefined>(undefined);
 
   // Clamp visible selection to the filtered list when filter changes
   useEffect(() => {
@@ -146,7 +147,6 @@ export function useDataFetching(
         dispatch({ type: "setResourceKinds", resourceKinds, selectedKind: nextSelectedKind });
         dispatch({ type: "setResourceKindsStatus", status: "ready" });
         dispatch({ type: "setError", error: undefined });
-        dispatch({ type: "setStatusMessage", message: `Loaded ${activeContext}` });
       } catch (error) {
         if (cancelled) {
           return;
@@ -187,7 +187,8 @@ export function useDataFetching(
     let cancelled = false;
 
     async function loadResources(): Promise<void> {
-      if (resourcesLengthRef.current === 0) {
+      const resourceKey = `${activeContext}:${activeNamespace}:${activeKind.name}`;
+      if (lastLoadedResourceKeyRef.current !== resourceKey && resourcesLengthRef.current > 0) {
         dispatch({ type: "setResourcesStatus", status: "loading" });
       }
 
@@ -202,6 +203,8 @@ export function useDataFetching(
           return;
         }
 
+        lastLoadedResourceKeyRef.current = resourceKey;
+
         const preservedSelection = resources.find(
           (resource) => resource.ref.name === selectedResourceNameRef.current,
         )?.ref.name;
@@ -213,10 +216,6 @@ export function useDataFetching(
         });
         dispatch({ type: "setResourcesStatus", status: "ready" });
         dispatch({ type: "setError", error: undefined });
-        dispatch({
-          type: "setStatusMessage",
-          message: `${activeContext} / ${activeNamespace} / ${activeKind.name}`,
-        });
       } catch (error) {
         if (cancelled) {
           return;
