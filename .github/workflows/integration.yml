@@ -1,0 +1,31 @@
+name: Integration
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - run: npm ci
+
+      - uses: kind-ci/kind-action@v2
+        with:
+          cluster_name: openk8s-int
+
+      - name: Apply demo workload
+        run: kubectl apply -f k8s/fixtures/demo-workload.yaml
+
+      - name: Wait for pods
+        run: |
+          kubectl wait --for=condition=Ready pods --all -n openk8s-demo --timeout=180s
+          echo "All demo pods are ready"
+
+      - name: Run integration tests
+        run: bun test src/lib/kubectl/integration/

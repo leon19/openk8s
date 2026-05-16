@@ -1,0 +1,19 @@
+services:
+  k3s:
+    image: rancher/k3s:v1.32.2-k3s1
+    command: server --tls-san=0.0.0.0
+    privileged: true
+    ports:
+      - "6443:6443"
+    volumes:
+      - k3s-data:/var/lib/rancher/k3s
+      - ./k8s/fixtures/demo-workload.yaml:/var/lib/rancher/k3s/server/manifests/demo-workload.yaml
+      - ./k8s/fixtures/metrics-server.yaml:/var/lib/rancher/k3s/server/manifests/metrics-server.yaml
+    tmpfs:
+      - /run
+      - /var/run
+    environment:
+      - K3S_TOKEN=testtoken
+
+volumes:
+  k3s-data:
