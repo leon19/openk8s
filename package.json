@@ -1,6 +1,6 @@
 {
   "name": "openk8s",
-  "version": "0.1.0",
+  "version": "0.0.0-development",
   "description": "A terminal UI for Kubernetes",
   "license": "MIT",
   "type": "module",
@@ -12,15 +12,41 @@
     "src/",
     "README.md"
   ],
+  "engines": {
+    "bun": ">=1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leon19/openk8s.git"
+  },
+  "author": {
+    "name": "Lorens León",
+    "email": "lorensleon@gmail.com"
+  },
+  "keywords": [
+    "kubernetes",
+    "tui",
+    "k9s",
+    "terminal",
+    "kubectl"
+  ],
   "scripts": {
     "dev": "bun run --watch src/index.tsx",
-    "build": "bun build --compile ./src/index.tsx --outfile dist/openk8s"
+    "prepare": "husky || exit 0"
+  },
+  "release": {
+    "branches": [
+      "main"
+    ]
   },
   "devDependencies": {
-    "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
+    "@commitlint/cli": "^21.0.1",
+    "@commitlint/config-conventional": "^21.0.1",
+    "@types/bun": "latest",
+    "@types/react": "^19.2.14",
+    "husky": "^9.1.7",
+    "semantic-release": "^25.0.3",
+    "typescript": "^6.0.3"
   },
   "dependencies": {
     "@opentui/core": "^0.2.12",
