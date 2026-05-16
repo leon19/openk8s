@@ -43,17 +43,16 @@ export function ResourceRows({
 
   return (
     <scrollbox ref={scrollRef} onMouseDown={onActivate} style={{ flexGrow: 1 }}>
-      {resources.length === 0 ? (
+      {status === "loading" ? (
+        <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+          {"\u27F3 Refreshing..."}
+        </text>
+      ) : resources.length === 0 ? (
         <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
           {resourceEmptyState(status, filter)}
         </text>
       ) : (
       <box style={{ flexDirection: "column", width: "100%" }}>
-        {status === "loading" ? (
-          <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-            {"\u27F3 Refreshing..."}
-          </text>
-        ) : null}
         {resources.map((resource) => {
           const selected = resource.ref.name === selectedName;
           const marked = selectedNames.includes(resource.ref.name);

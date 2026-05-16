@@ -166,8 +166,6 @@ export function useDataFetching(
     state.kubectlAvailable,
     clusterPollTick,
     manualRefreshNonce,
-    state.activeNamespace,
-    state.selectedKind,
   ]);
 
   // Load the resource list. Bug-fix: removed state.resources.length and state.selectedResourceName

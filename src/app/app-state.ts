@@ -94,7 +94,18 @@ export function reducer(state: AppState, action: AppAction): AppState {
         selectedKind: action.selectedKind,
       };
     case "setSelectedKind":
-      return { ...state, selectedKind: action.kind, resourceFilter: "", selectedResourceNames: [] };
+      return {
+        ...state,
+        selectedKind: action.kind,
+        resourceFilter: "",
+        selectedResourceNames: [],
+        resources: [],
+        resourcesStatus: "loading",
+        selectedResourceDetail: undefined,
+        selectedResourceDetailStatus: "idle",
+        events: [],
+        eventsStatus: "idle",
+      };
     case "setResourcesStatus":
       return { ...state, resourcesStatus: action.status };
     case "setResources":
