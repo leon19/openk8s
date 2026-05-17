@@ -183,7 +183,9 @@ export function useDataFetching(
     let cancelled = false;
 
     async function loadResources(): Promise<void> {
-      dispatch({ type: "setResourcesStatus", status: "loading" });
+      if (resourcesLengthRef.current === 0) {
+        dispatch({ type: "setResourcesStatus", status: "loading" });
+      }
 
       try {
         const resources = await kubectl.listResources({
