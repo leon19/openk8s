@@ -14,16 +14,6 @@ import {
 } from "../../theme";
 import type { LoadStatus, LogOptions } from "../../../lib/k8s/types";
 
-function logLineColor(line: string): string {
-  const lower = line.toLowerCase();
-  if (/\b(error|err|fatal|panic|critical)\b/.test(lower)) return toneStyles("danger").fg;
-  if (/\bwarn(?:ing)?\b/.test(lower)) return toneStyles("warning").fg;
-  if (/\binfo(?:rmation)?\b/.test(lower)) return toneStyles("info").fg;
-  if (/\bdebug\b/.test(lower)) return TEXT_SUBTLE;
-  if (/\btrace\b/.test(lower)) return YAML_COMMENT;
-  return TEXT_SUBTLE;
-}
-
 export interface LogsDialogActions {
   nextMatch: () => void;
   prevMatch: () => void;
@@ -184,7 +174,7 @@ export function LogsDialog({
                 const matched = line.slice(matchStart, matchStart + searchText.length);
                 const after = line.slice(matchStart + searchText.length);
                 return (
-                  <text key={`${index}:${line}`} fg={logLineColor(line)}>
+                  <text key={`${index}:${line}`} fg={TEXT_SUBTLE}>
                     {before}
                     <span fg={warningFg} attributes={isCurrentMatch ? TextAttributes.BOLD : TextAttributes.DIM}>
                       {matched}
@@ -194,7 +184,7 @@ export function LogsDialog({
                 );
               }
               return (
-                <text key={`${index}:${line}`} fg={logLineColor(line)}>
+                <text key={`${index}:${line}`} fg={TEXT_SUBTLE}>
                   {line}
                 </text>
               );
@@ -300,4 +290,4 @@ export function LogsDialog({
   );
 }
 
-export { logLineColor };
+
