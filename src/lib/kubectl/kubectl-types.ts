@@ -128,7 +128,21 @@ export interface GetAllSecretValuesOptions {
 }
 
 export interface KubeConfigContextResponse {
-  contexts?: Array<{ name?: string | undefined }> | undefined;
+  contexts?: Array<{ name?: string | undefined; context?: { cluster?: string; user?: string } | undefined }> | undefined;
+  users?: Array<{
+    name?: string | undefined;
+    user?: {
+      "client-certificate-data"?: string;
+      "client-key-data"?: string;
+      token?: string;
+      exec?: {
+        apiVersion: string;
+        command: string;
+        args?: string[];
+        env?: Array<{ name: string; value: string }>;
+      } | undefined;
+    } | undefined;
+  }> | undefined;
   "current-context"?: string | undefined;
 }
 
@@ -230,6 +244,14 @@ export interface ApiResourceItem {
   kind: string;
   verbs: string[];
   shortNames?: string[];
+}
+
+export interface AuthValidation {
+  ok: boolean;
+  message: string;
+  detail?: string | undefined;
+  /** True when the context uses an exec-based auth plugin (e.g. aws eks get-token). */
+  execAuth: boolean;
 }
 
 export interface PodMetricsItem {

@@ -77,8 +77,72 @@ export function supportsScale(ref: ResourceRef): boolean {
   return ["deployment", "deployments", "statefulset", "statefulsets", "replicaset", "replicasets"].includes(kind);
 }
 
+interface AuthHint {
+  message: string;
+  detail?: string | undefined;
+}
+
+const AUTH_ERROR_PATTERNS: Array<{ re: RegExp; hint: (match: RegExpMatchArray) => AuthHint }> = [
+  {
+    re: /exec plugin: executable\s+"?([^\s"]+)"?\s+not found/i,
+    hint: (m) => ({
+      message: `AWS CLI not found: "${m[1]}" is not on PATH`,
+      detail: `Install the AWS CLI (brew install awscli / apt install awscli) and ensure it is available in your shell PATH, or install aws-iam-authenticator.`,
+    }),
+  },
+  {
+    re: /exec plugin: invalid apiVersion/i,
+    hint: () => ({
+      message: "Exec auth plugin has an invalid apiVersion in kubeconfig",
+      detail: 'Ensure the exec section in your kubeconfig uses "client.authentication.k8s.io/v1beta1" or "client.authentication.k8s.io/v1". Run: aws eks update-kubeconfig --region <region> --name <cluster>',
+    }),
+  },
+  {
+    re: /(?:Unauthorized|You must be logged in|error\s+.*token)/i,
+    hint: () => ({
+      message: "Kubernetes authentication failed — credentials may be expired",
+      detail: "Run 'aws sts get-caller-identity' to check your AWS credentials. If using SSO, run 'aws sso login —profile <profile>'. For EKS, try: aws eks update-kubeconfig —region <region> —name <cluster>",
+    }),
+  },
+  {
+    re: /could not find token|No ExecCredential/i,
+    hint: () => ({
+      message: "No valid authentication token found",
+      detail: "Your kubeconfig may have stale or missing credentials. Run: aws eks update-kubeconfig —region <region> —name <cluster>",
+    }),
+  },
+  {
+    re: /timed out after/i,
+    hint: () => ({
+      message: "Kubectl command timed out",
+      detail: "The cluster may be unreachable or authentication is taking too long. Check your VPN connection, cluster endpoint, and that your AWS credentials are valid.",
+    }),
+  },
+  {
+    re: /Failed to connect|connection refused|no such host|i\/o timeout/i,
+    hint: (m) => ({
+      message: "Cannot connect to the Kubernetes API server",
+      detail: `The cluster endpoint may be unreachable. Check your network/VPN and that 'kubectl cluster-info' works.`,
+    }),
+  },
+];
+
 export function parseKubectlError(stderr: string, args: string[]): Error {
-  const message = stderr.trim() || `kubectl ${args.join(" ")} failed`;
+  const trimmed = stderr.trim();
+  const message = trimmed || `kubectl ${args.join(" ")} failed`;
+
+  for (const { re, hint } of AUTH_ERROR_PATTERNS) {
+    const match = trimmed.match(re);
+    if (match) {
+      const { message: hintMessage, detail } = hint(match);
+      const error = new Error(hintMessage);
+      if (detail) {
+        error.cause = detail;
+      }
+      return error;
+    }
+  }
+
   return new Error(message);
 }
 

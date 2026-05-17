@@ -54,6 +54,7 @@ import type {
   PodMetricsItem,
   NodeMetricsItem,
   AllocatableCapacity,
+  AuthValidation,
 } from "./kubectl-types";
 import { parseCpuNano, parseMemBytes, formatCpu, formatMem } from "./metrics-utils";
 import { runCommand, runJson, runText, startPersistentProcess } from "./spawn-utils";
@@ -80,9 +81,11 @@ export type {
   GetAllSecretValuesOptions,
   PodMetricsMap,
   NodeMetricsMap,
+  AuthValidation,
 } from "./kubectl-types";
 
 const KUBECTL_TIMEOUT_MS = 15_000;
+const KUBECTL_API_TIMEOUT_MS = 30_000;
 
 export class KubectlService {
   async isAvailable(): Promise<boolean> {
@@ -100,6 +103,63 @@ export class KubectlService {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  async validateAuth(context: string): Promise<AuthValidation> {
+    try {
+      const config = await runJson<KubeConfigContextResponse>({
+        command: "kubectl",
+        args: ["config", "view", "-o", "json"],
+        timeoutMs: KUBECTL_TIMEOUT_MS,
+      });
+
+      const ctx = config.contexts?.find((c) => c.name === context);
+      const userName = ctx?.context?.user;
+      const userEntry = config.users?.find((u) => u.name === userName);
+      const execConfig = userEntry?.user?.exec;
+
+      if (!execConfig) {
+        return { ok: true, message: "Auth OK (no exec plugin)", execAuth: false };
+      }
+
+      const execCommand = execConfig.command;
+
+      try {
+        await runCommand({ command: "which", args: [execCommand], timeoutMs: 5_000 });
+      } catch {
+        return {
+          ok: false,
+          message: `Exec auth plugin requires "${execCommand}" but it was not found on PATH`,
+          detail: `Context "${context}" uses exec plugin with command "${execCommand}". Install it (e.g. "brew install awscli" or "apt install awscli") and ensure it's on your PATH. For EKS, you can also run: aws eks update-kubeconfig --region <region> --name <cluster>`,
+          execAuth: true,
+        };
+      }
+
+      if (execCommand === "aws") {
+        try {
+          const result = await runCommand({ command: "aws", args: ["sts", "get-caller-identity"], timeoutMs: 10_000 });
+          const identity = JSON.parse(result.stdout) as { Arn?: string; Account?: string; UserId?: string };
+          return {
+            ok: true,
+            message: `Auth OK — AWS identity: ${identity.Arn ?? "unknown"}`,
+            execAuth: true,
+          };
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          return {
+            ok: false,
+            message: "AWS credentials are not valid or expired",
+            detail: `"aws sts get-caller-identity" failed: ${msg}. Run "aws sts get-caller-identity" to debug, or "aws sso login" if using SSO.`,
+            execAuth: true,
+          };
+        }
+      }
+
+      return { ok: true, message: `Exec auth plugin "${execCommand}" found on PATH`, execAuth: true };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { ok: false, message: `Could not validate auth: ${msg}`, execAuth: false };
     }
   }
 
@@ -132,7 +192,7 @@ export class KubectlService {
 
   async listResourceKinds(options: ListResourceKindsOptions): Promise<ResourceKind[]> {
     const [result, helmAvailable] = await Promise.all([
-      runJson<ApiResourcesResponse>({ command: "kubectl", args: ["--context", options.context, "api-resources", "--cached=false", "-o", "json"], timeoutMs: KUBECTL_TIMEOUT_MS }),
+      runJson<ApiResourcesResponse>({ command: "kubectl", args: ["--context", options.context, "api-resources", "-o", "json"], timeoutMs: KUBECTL_API_TIMEOUT_MS }),
       this.isHelmAvailable(),
     ]);
 

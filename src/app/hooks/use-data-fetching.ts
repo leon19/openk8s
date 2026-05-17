@@ -154,6 +154,15 @@ export function useDataFetching(
         dispatch({ type: "setResourceKindsStatus", status: "error" });
         dispatch({ type: "setError", error: loadError(error) });
         dispatch({ type: "setStatusMessage", message: "Failed to load cluster metadata" });
+        const errMessage = loadError(error);
+        dispatch({
+          type: "pushNotification",
+          notification: {
+            id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            tone: "danger",
+            message: errMessage.message,
+          },
+        });
       }
     }
 

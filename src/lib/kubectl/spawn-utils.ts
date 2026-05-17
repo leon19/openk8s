@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
+import { parseKubectlError } from "./kubectl-helpers";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 let shutdownController: AbortController | undefined;
@@ -86,8 +87,9 @@ export function runCommand(options: RunCommandOptions): Promise<CommandResult> {
       }
 
       settled = true;
-      const message = stderr.trim() || `${options.command} ${options.args.join(" ")} failed`;
-      reject(new Error(message));
+      const rawMessage = stderr.trim() || `${options.command} ${options.args.join(" ")} failed`;
+      const error = options.command === "kubectl" ? parseKubectlError(stderr, options.args) : new Error(rawMessage);
+      reject(error);
     });
   });
 }

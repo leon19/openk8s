@@ -1,28 +1,37 @@
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useEffect, useRef } from "react";
 
-import { GLYPHS, KEY_HINT, ROW_SELECTED_ALT, TEXT_PRIMARY, TEXT_SUBTLE } from "../theme";
+import { DANGER, GLYPHS, KEY_HINT, ROW_SELECTED_ALT, TEXT_PRIMARY, TEXT_SUBTLE } from "../theme";
 import { kindDescription } from "../utils";
-import type { ResourceKind } from "../../lib/k8s/types";
+import type { LoadStatus, ResourceKind } from "../../lib/k8s/types";
 
 export interface KindRowsProps {
   resourceKinds: ResourceKind[];
   selectedKind: string;
+  status: LoadStatus;
   onSelect: (kind: string) => void;
   onActivate: () => void;
 }
 
-export function KindRows({ resourceKinds, selectedKind, onSelect, onActivate }: KindRowsProps) {
+export function KindRows({ resourceKinds, selectedKind, status, onSelect, onActivate }: KindRowsProps) {
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollChildIntoView(`kind:${selectedKind}`);
   }, [selectedKind]);
 
+  if (status === "error") {
+    return (
+      <text fg={DANGER} attributes={TextAttributes.BOLD}>
+        Failed to load resources
+      </text>
+    );
+  }
+
   if (resourceKinds.length === 0) {
     return (
       <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-        No discovered resources
+        {status === "loading" ? "Loading resources..." : "No discovered resources"}
       </text>
     );
   }

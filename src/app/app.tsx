@@ -382,6 +382,7 @@ export function App() {
           <KindRows
             resourceKinds={state.resourceKinds}
             selectedKind={state.selectedKind}
+            status={state.resourceKindsStatus}
             onActivate={() => dispatch({ type: "setActivePane", pane: "clusters" })}
             onSelect={(kind) => dispatch({ type: "setSelectedKind", kind })}
           />
