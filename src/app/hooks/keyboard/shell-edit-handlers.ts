@@ -35,10 +35,22 @@ export function handleShellKeys(
     const target = activeResourceRef;
 
     const child = kubectl.startShell({ context, namespace, resourceRef: target, namespaced });
-    child.on("close", () => {
+
+    let stderrBuffer = "";
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderrBuffer += chunk.toString();
+    });
+
+    child.on("close", (code) => {
       renderer.resume();
       dispatch({ type: "setError", error: undefined });
-      dispatch({ type: "setStatusMessage", message: `Returned from shell in ${statusLine({ ref: target })}` });
+      if (code === 0) {
+        dispatch({ type: "setStatusMessage", message: `Returned from shell in ${statusLine({ ref: target })}` });
+      } else {
+        const msg = stderrBuffer.trim() || `Shell exited with code ${code}`;
+        toastError(new Error(msg));
+        dispatch({ type: "setStatusMessage", message: `Shell failed for ${statusLine({ ref: target })}` });
+      }
       setManualRefreshNonce((current) => current + 1);
     });
     child.on("error", (error) => {

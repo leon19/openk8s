@@ -380,7 +380,7 @@ export class KubectlService {
 
     args.push("exec", "-it", target, "--", "sh", "-lc", "exec ${SHELL:-/bin/sh}");
 
-    return startPersistentProcess({ command: "kubectl", args, stdio: "inherit" });
+    return startPersistentProcess({ command: "kubectl", args, stdio: ["inherit", "inherit", "pipe"] });
   }
 
   editResource(options: EditResourceOptions): ChildProcess {
