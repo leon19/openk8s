@@ -3,35 +3,60 @@ import {
   buildEnvLine, formatContainerState, formatEnvFromSource,
   formatProbe, formatValueFrom, formatVolumeSource,
 } from "../resource-parser";
+import { formatAge } from "../k8s-format";
 import type { ResourceDetailSection } from "../types";
 import type { KubernetesResource } from "../resource-parser";
+
+interface ContainerInfo {
+  record: Record<string, unknown>;
+  isInit: boolean;
+  statusEntry: Record<string, unknown> | undefined;
+}
+
+function collectContainers(spec: Record<string, unknown>, status: Record<string, unknown>): ContainerInfo[] {
+  const statusMap = new Map<string, Record<string, unknown>>();
+  for (const key of ["containerStatuses", "initContainerStatuses"] as const) {
+    for (const entry of asArray(status[key]).map(asRecord)) {
+      if (entry && asString(entry.name)) {
+        statusMap.set(asString(entry.name) ?? "", entry);
+      }
+    }
+  }
+
+  const collect = (field: string, isInit: boolean): ContainerInfo[] =>
+    asArray(spec[field])
+      .map(asRecord)
+      .filter((entry): entry is Record<string, unknown> => entry !== undefined)
+      .map((record) => {
+        const name = asString(record.name) ?? "";
+        return { record, isInit, statusEntry: statusMap.get(name) };
+      });
+
+  return [...collect("initContainers", true), ...collect("containers", false)];
+}
+
+function containerLabel(info: ContainerInfo): string {
+  const name = asString(info.record.name) ?? "container";
+  return info.isInit ? `${name} (init)` : name;
+}
 
 export function buildPodSections(resource: KubernetesResource): ResourceDetailSection[] {
   const spec = resource.spec ?? {};
   const status = resource.status ?? {};
+  const containers = collectContainers(spec, status);
 
-  const containerStatuses = new Map(
-    asArray(status.containerStatuses)
-      .map((entry) => asRecord(entry))
-      .filter((entry): entry is Record<string, unknown> => Boolean(entry && asString(entry.name)))
-      .map((entry) => [asString(entry.name) ?? "", entry]),
-  );
-
-  const containers = asArray(spec.containers)
-    .map((entry) => asRecord(entry))
-    .filter((entry): entry is Record<string, unknown> => entry !== undefined);
-
-  const containerLines = containers.map((container) => {
-    const name = asString(container.name) ?? "container";
-    const statusEntry = containerStatuses.get(name);
+  const containerLines = containers.map((info) => {
+    const name = containerLabel(info);
+    const statusEntry = info.statusEntry;
     const ready = asBoolean(statusEntry?.ready);
     const restartCount = asNumber(statusEntry?.restartCount);
 
-    return `${name}  image ${asString(container.image) ?? "-"}  ready ${ready === undefined ? "-" : ready ? "yes" : "no"}  restarts ${restartCount ?? 0}  state ${formatContainerState(statusEntry?.state)}`;
+    return `${name}  image ${asString(info.record.image) ?? "-"}  ready ${ready === undefined ? "-" : ready ? "yes" : "no"}  restarts ${restartCount ?? 0}  state ${formatContainerState(statusEntry?.state)}`;
   });
 
-  const environmentLines = containers.flatMap((container) => {
-    const containerName = asString(container.name) ?? "container";
+  const environmentLines = containers.flatMap((info) => {
+    const containerName = containerLabel(info);
+    const container = info.record;
     const envLines = asArray(container.env)
       .map((entry) => asRecord(entry))
       .filter((entry): entry is Record<string, unknown> => entry !== undefined)
@@ -78,8 +103,9 @@ export function buildPodSections(resource: KubernetesResource): ResourceDetailSe
     return [...envLines, ...envFromLines];
   });
 
-  const portLines = containers.flatMap((container) => {
-    const containerName = asString(container.name) ?? "container";
+  const portLines = containers.flatMap((info) => {
+    const containerName = containerLabel(info);
+    const container = info.record;
 
     return asArray(container.ports)
       .map((entry) => asRecord(entry))
@@ -92,8 +118,9 @@ export function buildPodSections(resource: KubernetesResource): ResourceDetailSe
       });
   });
 
-  const mountLines = containers.flatMap((container) => {
-    const containerName = asString(container.name) ?? "container";
+  const mountLines = containers.flatMap((info) => {
+    const containerName = containerLabel(info);
+    const container = info.record;
 
     return asArray(container.volumeMounts)
       .map((entry) => asRecord(entry))
@@ -105,8 +132,9 @@ export function buildPodSections(resource: KubernetesResource): ResourceDetailSe
       });
   });
 
-  const probeLines = containers.map((container) => {
-    const containerName = asString(container.name) ?? "container";
+  const probeLines = containers.map((info) => {
+    const containerName = containerLabel(info);
+    const container = info.record;
     return `${containerName}: readiness ${formatProbe(container.readinessProbe)} | liveness ${formatProbe(container.livenessProbe)} | startup ${formatProbe(container.startupProbe)}`;
   });
 
@@ -116,7 +144,7 @@ export function buildPodSections(resource: KubernetesResource): ResourceDetailSe
     .map((entry) => {
       const type = asString(entry.type) ?? "Condition";
       const conditionStatus = asString(entry.status) ?? "Unknown";
-      const transition = asString(entry.lastTransitionTime) ?? "unknown";
+      const transition = formatAge(asString(entry.lastTransitionTime));
       return `${type}: ${conditionStatus}  transitioned ${transition}`;
     });
 

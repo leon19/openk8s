@@ -3,13 +3,12 @@ import { TextAttributes } from "@opentui/core";
 import {
   DANGER,
   GLYPHS,
-  KEY_HINT,
   OVERLAY_SURFACE,
-  TEXT_MUTED,
+  ATTR_DIM,
   TEXT_SUBTLE,
   toneStyles,
 } from "../../theme";
-import { DIALOG_LEFT, DIALOG_TOP, DIALOG_WIDTH } from "./shared";
+import { DIALOG_LEFT, DIALOG_TOP, DIALOG_WIDTH, KeyHintRow } from "./shared";
 import { statusLine } from "../../utils";
 import type { ResourceRef } from "../../../lib/k8s/types";
 
@@ -20,7 +19,11 @@ export interface DeleteConfirmOverlayProps {
 export function DeleteConfirmOverlay({ targets }: DeleteConfirmOverlayProps) {
   const palette = toneStyles("danger");
   const title =
-    targets.length <= 1 ? `Delete ${statusLine({ ref: targets[0] })}?` : `Delete ${targets.length} selected resources?`;
+    targets.length === 0
+      ? "No selection"
+      : targets.length === 1
+        ? `Delete ${statusLine({ ref: targets[0] })}?`
+        : `Delete ${targets.length} selected resources?`;
   const overlayHeight = Math.min(22, Math.max(9, targets.length + 8));
 
   return (
@@ -43,8 +46,12 @@ export function DeleteConfirmOverlay({ targets }: DeleteConfirmOverlayProps) {
       <text fg={palette.fg} attributes={TextAttributes.BOLD}>
         {title}
       </text>
-      {targets.length <= 1 ? (
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+      {targets.length === 0 ? (
+        <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
+          Nothing selected for deletion.
+        </text>
+      ) : targets.length === 1 ? (
+        <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
           Runs kubectl delete on the current selection.
         </text>
       ) : (
@@ -54,7 +61,7 @@ export function DeleteConfirmOverlay({ targets }: DeleteConfirmOverlayProps) {
               <text
                 key={`${target.kind}:${target.namespace ?? "cluster"}:${target.name}`}
                 fg={TEXT_SUBTLE}
-                attributes={TEXT_MUTED}
+                attributes={ATTR_DIM}
               >
                 <span fg={DANGER}>{GLYPHS.cross}</span>
                 {" "}
@@ -64,16 +71,7 @@ export function DeleteConfirmOverlay({ targets }: DeleteConfirmOverlayProps) {
           </box>
         </scrollbox>
       )}
-      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={DANGER}>{GLYPHS.enter}</span>
-          {" confirm"}
-        </text>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.esc}</span>
-          {" cancel"}
-        </text>
-      </box>
+      <KeyHintRow hints={[[GLYPHS.enter, "confirm"], [GLYPHS.esc, "cancel"]]} />
     </box>
   );
 }

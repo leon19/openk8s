@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { MutableRefObject } from "react";
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 
 import {
@@ -7,12 +8,13 @@ import {
   KEY_HINT,
   OVERLAY_SURFACE,
   PANEL_BORDER_ACTIVE,
-  TEXT_MUTED,
+  ATTR_DIM,
   TEXT_SUBTLE,
   YAML_COMMENT,
   toneStyles,
 } from "../../theme";
 import type { LoadStatus, LogOptions } from "../../../lib/k8s/types";
+import { KeyHintRow, TextInput } from "./shared";
 
 export interface LogsDialogActions {
   nextMatch: () => void;
@@ -33,7 +35,7 @@ export interface LogsDialogProps {
   searchMode?: boolean | undefined;
   searchText?: string | undefined;
   onSearchChange?: ((value: string) => void) | undefined;
-  actionsRef?: React.MutableRefObject<LogsDialogActions | null> | undefined;
+  actionsRef?: MutableRefObject<LogsDialogActions | null> | undefined;
 }
 
 export function LogsDialog({
@@ -52,7 +54,7 @@ export function LogsDialog({
   onSearchChange,
   actionsRef,
 }: LogsDialogProps) {
-  const lines = logsText ? logsText.split("\n") : [];
+  const lines = useMemo(() => (logsText ? logsText.split("\n") : []), [logsText]);
   const palette = toneStyles("info");
   const [currentMatchIdx, setCurrentMatchIdx] = useState(0);
 
@@ -63,18 +65,31 @@ export function LogsDialog({
       if (line.toLowerCase().includes(lower)) acc.push(i);
       return acc;
     }, []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [logsText, searchText]);
+  }, [lines, searchText]);
 
+  // Reset to first match when search text changes, and clamp when matches shrink (e.g. new logs stream in)
   useEffect(() => {
-    if (!searchText) return;
+    if (!searchText) {
+      setCurrentMatchIdx(0);
+      return;
+    }
     setCurrentMatchIdx(0);
     const firstLine = matchIndices[0];
     if (firstLine !== undefined) {
       scrollRef.current?.scrollTo(firstLine);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchText]);
+  }, [searchText, matchIndices]);
+
+  // Keep currentMatchIdx in range when matchIndices shrinks
+  useEffect(() => {
+    if (matchIndices.length === 0) {
+      if (currentMatchIdx !== 0) setCurrentMatchIdx(0);
+      return;
+    }
+    if (currentMatchIdx >= matchIndices.length) {
+      setCurrentMatchIdx(matchIndices.length - 1);
+    }
+  }, [matchIndices, currentMatchIdx]);
 
   const nextMatch = () => {
     if (matchIndices.length === 0) return;
@@ -92,9 +107,11 @@ export function LogsDialog({
     if (lineIdx !== undefined) scrollRef.current?.scrollTo(lineIdx);
   };
 
-  if (actionsRef) {
-    actionsRef.current = { nextMatch, prevMatch };
-  }
+  useEffect(() => {
+    if (actionsRef) {
+      actionsRef.current = { nextMatch, prevMatch };
+    }
+  });
 
   const warningFg = toneStyles("warning").fg;
   const multiContainer = (containers?.length ?? 0) > 1;
@@ -121,22 +138,22 @@ export function LogsDialog({
     >
       {/* Options status bar */}
       <box style={{ flexDirection: "row", columnGap: 2, marginBottom: 0 }}>
-        <text fg={logsOptions.previous ? warningFg : TEXT_SUBTLE} attributes={TEXT_MUTED}>
+        <text fg={logsOptions.previous ? warningFg : TEXT_SUBTLE} attributes={ATTR_DIM}>
           <span fg={KEY_HINT}>P</span>
           {` prev:${logsOptions.previous ? "on" : "off"}`}
         </text>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+        <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
           <span fg={KEY_HINT}>T</span>
           {` tail:${logsOptions.tail}`}
         </text>
         {logsOptions.since ? (
-          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+          <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
             <span fg={KEY_HINT}>S</span>
             {` since:${logsOptions.since}`}
           </text>
         ) : undefined}
         {multiContainer ? (
-          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+          <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
             <span fg={KEY_HINT}>C</span>
             {logsContainer ? ` ctr:${logsContainer}` : " all-ctrs"}
           </text>
@@ -195,33 +212,12 @@ export function LogsDialog({
 
       {/* Option input row */}
       {inputMode ? (
-        <box
-          style={{
-            border: true,
-            borderColor: PANEL_BORDER_ACTIVE,
-            borderStyle: "rounded",
-            backgroundColor: FILTER_BACKGROUND,
-            paddingLeft: 1,
-            paddingRight: 1,
-            marginTop: 1,
-            height: 3,
-            justifyContent: "center",
-            alignItems: "center",
-            flexDirection: "row",
-          }}
-        >
-          <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-            {inputMode === "tail" ? "Tail lines:" : "Since (e.g. 1h, 30m):"}
-          </text>
-          <input
-            focused
-            value={inputValue ?? ""}
-            placeholder={inputMode === "tail" ? "120" : "1h"}
-            style={{ flexGrow: 1, marginLeft: 1 }}
-            onInput={onOptionInputChange}
-            onChange={onOptionInputChange}
-          />
-        </box>
+        <TextInput
+          label={inputMode === "tail" ? "Tail lines:" : "Since (e.g. 1h, 30m):"}
+          value={inputValue ?? ""}
+          placeholder={inputMode === "tail" ? "120" : "1h"}
+          onChange={onOptionInputChange ?? (() => undefined)}
+        />
       ) : undefined}
 
       {/* Search input row */}
@@ -251,11 +247,11 @@ export function LogsDialog({
             onChange={onSearchChange}
           />
           {matchIndices.length > 0 ? (
-            <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+            <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
               {` ${currentMatchIdx + 1}/${matchIndices.length}`}
             </text>
           ) : searchText ? (
-            <text fg={toneStyles("danger").fg} attributes={TEXT_MUTED}>
+            <text fg={toneStyles("danger").fg} attributes={ATTR_DIM}>
               {" no match"}
             </text>
           ) : undefined}
@@ -263,29 +259,13 @@ export function LogsDialog({
       ) : undefined}
 
       {/* Hints */}
-      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
-        {inputMode || searchMode ? (
-          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-            <span fg={KEY_HINT}>{GLYPHS.enter}</span>
-            {" confirm"}
-          </text>
-        ) : (
-          <>
-            <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-              <span fg={KEY_HINT}>{"/"}</span>
-              {" search"}
-            </text>
-            <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-              <span fg={KEY_HINT}>{"↑↓"}</span>
-              {" scroll"}
-            </text>
-          </>
-        )}
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.esc}</span>
-          {" close"}
-        </text>
-      </box>
+      <KeyHintRow
+        hints={
+          inputMode || searchMode
+            ? [[GLYPHS.enter, "confirm"], [GLYPHS.esc, "close"]]
+            : [["/", "search"], ["↑↓", "scroll"], [GLYPHS.esc, "close"]]
+        }
+      />
     </box>
   );
 }

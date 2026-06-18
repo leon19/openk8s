@@ -1,4 +1,5 @@
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 
 export interface PersistedAppState {
@@ -7,7 +8,7 @@ export interface PersistedAppState {
 }
 
 function configPath(): string {
-  const home = process.env.HOME ?? process.env.USERPROFILE ?? ".";
+  const home = process.env.HOME ?? process.env.USERPROFILE ?? homedir();
   return join(home, ".config", "openk8s", "state.json");
 }
 
@@ -23,9 +24,12 @@ export function loadPersistedState(): PersistedAppState {
 
     const data = parsed as Record<string, unknown>;
 
+    const isNonEmptyString = (value: unknown): value is string =>
+      typeof value === "string" && value.length > 0;
+
     return {
-      activeContext: typeof data.activeContext === "string" ? data.activeContext : undefined,
-      activeNamespace: typeof data.activeNamespace === "string" ? data.activeNamespace : undefined,
+      activeContext: isNonEmptyString(data.activeContext) ? data.activeContext : undefined,
+      activeNamespace: isNonEmptyString(data.activeNamespace) ? data.activeNamespace : undefined,
     };
   } catch {
     return {};

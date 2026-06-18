@@ -337,23 +337,27 @@ export function useDataFetching(
 
   // Poll pod metrics when viewing pods (silent degradation on error)
   useEffect(() => {
+    let cancelled = false;
     const context = state.activeContext;
     if (!context || state.selectedKind !== "pods") return;
     void kubectl
       .getPodMetrics({ context, namespace: state.activeNamespace })
-      .then((metrics) => dispatch({ type: "setPodMetrics", metrics }))
+      .then((metrics) => { if (!cancelled) dispatch({ type: "setPodMetrics", metrics }); })
       .catch(() => {/* metrics-server absent — silent degradation */});
-  }, [state.activeContext, state.activeNamespace, state.selectedKind, metricsPollTick]);
+    return () => { cancelled = true; };
+  }, [state.activeContext, state.activeNamespace, state.selectedKind, metricsPollTick, manualRefreshNonce]);
 
   // Poll node metrics when viewing nodes (silent degradation on error)
   useEffect(() => {
+    let cancelled = false;
     const context = state.activeContext;
     if (!context || state.selectedKind !== "nodes") return;
     void kubectl
       .getNodeMetrics({ context })
-      .then((metrics) => dispatch({ type: "setNodeMetrics", metrics }))
+      .then((metrics) => { if (!cancelled) dispatch({ type: "setNodeMetrics", metrics }); })
       .catch(() => {/* metrics-server absent — silent degradation */});
-  }, [state.activeContext, state.selectedKind, metricsPollTick]);
+    return () => { cancelled = true; };
+  }, [state.activeContext, state.selectedKind, metricsPollTick, manualRefreshNonce]);
 
   return { resourcesLengthRef, selectedResourceNameRef, selectedResourceDetailRef, eventsLengthRef };
 }

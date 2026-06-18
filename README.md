@@ -155,7 +155,7 @@ Three resizable panes: resource kinds (left), resources (center), inspector (rig
 
 - **Context & namespace switching** — browse any cluster in your kubeconfig, any namespace
 - **Resource browsing** — auto-discovers API resource kinds and lists resources with status, age, and summary; curates a sensible default ordering
-- **Log streaming** — `kubectl logs --follow` with search, container picker, tail count, since duration, and previous logs toggle; Deployments/StatefulSets use `--all-pods`
+- **Log streaming** — `kubectl logs --follow` with search, container picker, tail count, since duration, and previous logs toggle; Deployments/StatefulSets use `--all-containers`
 - **Shell** — drop into a container via `kubectl exec -it sh` (renderer suspends, resumes on exit)
 - **Edit** — `kubectl edit` for resources, temp-file + `helm upgrade --reuse-values` for HelmReleases (opens `$EDITOR`)
 - **Port-forward** — declare ports, start/stop forwards inline with live status

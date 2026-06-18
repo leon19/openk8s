@@ -17,7 +17,7 @@ export function KindRows({ resourceKinds, selectedKind, onSelect, onActivate }: 
 
   useEffect(() => {
     scrollRef.current?.scrollChildIntoView(`kind:${selectedKind}`);
-  }, [selectedKind]);
+  }, [selectedKind, resourceKinds]);
 
   if (resourceKinds.length === 0) {
     return (

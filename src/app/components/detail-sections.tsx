@@ -59,8 +59,8 @@ export interface DetailSectionsInternalProps {
 export function DetailSectionsInternal({ sections, revealedIds, revealedSecretValues, onToggleReveal, onCopyText }: DetailSectionsInternalProps) {
   return (
     <box style={{ flexDirection: "column", width: "100%" }}>
-      {sections.map((section) => (
-        <box key={section.title} style={{ flexDirection: "column", marginBottom: 1 }}>
+      {sections.map((section, sectionIndex) => (
+        <box key={`${sectionIndex}:${section.title}`} style={{ flexDirection: "column", marginBottom: 1 }}>
           <text fg={KEY_HINT}>
             {"─ "}
             <span fg={TEXT_PRIMARY} attributes={TextAttributes.BOLD}>{section.title}</span>

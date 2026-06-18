@@ -5,6 +5,7 @@ import type { AppAction } from "../app-actions";
 import type { AppState, LoadStatus } from "../../lib/k8s/types";
 import { loadError } from "../utils";
 import { KubectlService } from "../../lib/kubectl/kubectl-service";
+import { stopPersistentProcess } from "../../lib/kubectl/spawn-utils";
 
 export function useLogStream(
   dispatch: React.Dispatch<AppAction>,
@@ -21,7 +22,7 @@ export function useLogStream(
 
     if (state.overlay !== "logs" || !context || !activeLogsTarget || !activeLogsRef || !activeLogsKey) {
       if (logStreamRef.current) {
-        logStreamRef.current.kill();
+        stopPersistentProcess(logStreamRef.current);
         logStreamRef.current = undefined;
       }
       return;
@@ -29,6 +30,7 @@ export function useLogStream(
 
     let cancelled = false;
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    let errorSeen = false;
 
     try {
       const { target, child } = kubectl.streamLogs({
@@ -41,7 +43,7 @@ export function useLogStream(
       });
 
       if (logStreamRef.current) {
-        logStreamRef.current.kill();
+        stopPersistentProcess(logStreamRef.current);
       }
 
       logStreamRef.current = child;
@@ -76,6 +78,7 @@ export function useLogStream(
       child.stderr?.on("data", (chunk: Buffer | string) => {
         if (cancelled) return;
         buffer += chunk.toString();
+        errorSeen = true;
         scheduleFlush("error");
       });
 
@@ -85,7 +88,8 @@ export function useLogStream(
           clearTimeout(flushTimer);
           flushTimer = undefined;
         }
-        flush("ready");
+        // Preserve an error status if stderr produced output; only flush "ready" for clean exits.
+        flush(errorSeen ? "error" : "ready");
       });
     } catch (error) {
       const parsed = loadError(error);
@@ -103,7 +107,7 @@ export function useLogStream(
         clearTimeout(flushTimer);
       }
       if (logStreamRef.current) {
-        logStreamRef.current.kill();
+        stopPersistentProcess(logStreamRef.current);
         logStreamRef.current = undefined;
       }
     };

@@ -1,20 +1,26 @@
+import { asRecord, asString } from "../resource-parser";
+import { formatAge } from "../k8s-format";
 import type { ResourceDetailSection } from "../types";
 import type { KubernetesResource } from "../resource-parser";
 
+function asStringOrDash(value: unknown): string {
+  return asString(value) ?? "-";
+}
+
 export function buildEventSections(resource: KubernetesResource): ResourceDetailSection[] {
-  const raw = resource as unknown as Record<string, unknown>;
-  const involvedObject = (raw.involvedObject ?? {}) as Record<string, unknown>;
-  const source = (raw.source ?? {}) as Record<string, unknown>;
+  const raw = asRecord(resource) ?? {};
+  const involvedObject = asRecord(raw.involvedObject) ?? {};
+  const source = asRecord(raw.source) ?? {};
 
   const lines = [
-    `type: ${String(raw.type ?? "-")}`,
-    `reason: ${String(raw.reason ?? "-")}`,
-    `message: ${String(raw.message ?? "-")}`,
-    `count: ${String(raw.count ?? "-")}`,
-    `firstTimestamp: ${String(raw.firstTimestamp ?? "-")}`,
-    `lastTimestamp: ${String(raw.lastTimestamp ?? "-")}`,
-    `source: ${String(source.component ?? raw.reportingComponent ?? "-")}`,
-    `involvedObject: ${String(involvedObject.kind ?? "-")}/${String(involvedObject.name ?? "-")}  ns: ${String(involvedObject.namespace ?? "-")}`,
+    `type: ${asStringOrDash(raw.type)}`,
+    `reason: ${asStringOrDash(raw.reason)}`,
+    `message: ${asStringOrDash(raw.message)}`,
+    `count: ${asStringOrDash(raw.count)}`,
+    `firstTimestamp: ${formatAge(asString(raw.firstTimestamp))}`,
+    `lastTimestamp: ${formatAge(asString(raw.lastTimestamp))}`,
+    `source: ${asStringOrDash(source.component ?? raw.reportingComponent)}`,
+    `involvedObject: ${asStringOrDash(involvedObject.kind)}/${asStringOrDash(involvedObject.name)}  ns: ${asStringOrDash(involvedObject.namespace)}`,
   ];
 
   return [{ title: "Event", lines }];

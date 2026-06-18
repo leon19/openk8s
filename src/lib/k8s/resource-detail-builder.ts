@@ -1,6 +1,6 @@
 import type { ResourceDetail, ResourceKind } from "./types";
 import { isPodKind } from "./resource-parser";
-import type { KubernetesResource, KubernetesMetadata } from "./resource-parser";
+import type { KubernetesResource } from "./resource-parser";
 
 export { type KubernetesMetadata, type KubernetesResource } from "./resource-parser";
 

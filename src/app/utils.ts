@@ -52,11 +52,6 @@ export interface ResourcePreviewOptions {
   resource?: ResourceListItem | undefined;
 }
 
-export interface CurrentKindLabelOptions {
-  resourceKinds: ResourceKind[];
-  selectedKind: string;
-}
-
 export interface PortForwardIdOptions {
   context: string;
   namespace: string;
@@ -185,10 +180,6 @@ export function kindDescription(kind: ResourceKind): string {
   return `${scope}${shortNames}`;
 }
 
-export function currentKindLabel(options: CurrentKindLabelOptions): string {
-  return options.resourceKinds.find((kind) => kind.name === options.selectedKind)?.name ?? options.selectedKind;
-}
-
 export function resourcePreview(options: ResourcePreviewOptions): string[] {
   if (!options.resource) {
     return ["Select a resource to inspect it."];
@@ -263,6 +254,7 @@ export function selectedRef(options: SelectedRefOptions): ResourceRef | undefine
 const EKS_ARN_RE = /^arn:aws:eks:[^:]+:\d{12}:cluster\/(.+)$/;
 
 export function truncate(s: string, maxLen: number): string {
+  if (maxLen <= 0) return s.length > 0 ? "\u2026" : s;
   if (s.length <= maxLen) return s;
   return s.slice(0, maxLen - 1) + "\u2026";
 }

@@ -1,4 +1,5 @@
 import type { AppAction } from "../../app-actions";
+import { isSlash } from "./keys";
 
 export function handleFilterKeys(
   key: { name: string; ctrl?: boolean; sequence?: string },
@@ -12,7 +13,7 @@ export function handleFilterKeys(
     return true;
   }
 
-  if (activePane === "resources" && (key.sequence === "/" || key.name === "slash")) {
+  if (activePane === "resources" && isSlash(key)) {
     setFilterMode(true);
     return true;
   }

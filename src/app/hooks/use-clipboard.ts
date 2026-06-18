@@ -16,12 +16,12 @@ export function useClipboard(
     if (process.env.WAYLAND_DISPLAY) {
       cmd = "wl-copy";
       args = [];
-    } else if (process.env.DISPLAY) {
-      cmd = "xclip";
-      args = ["-selection", "clipboard"];
     } else if (process.platform === "darwin") {
       cmd = "pbcopy";
       args = [];
+    } else if (process.env.DISPLAY) {
+      cmd = "xclip";
+      args = ["-selection", "clipboard"];
     } else {
       dispatch({ type: "setStatusMessage", message: "Clipboard not available on this platform" });
       return;
@@ -39,6 +39,8 @@ export function useClipboard(
       child.on("close", (code) => {
         if (code === 0) {
           toast("success", toastMessage);
+        } else {
+          dispatch({ type: "setStatusMessage", message: `Copy failed — is ${cmd} installed?` });
         }
       });
     } catch {

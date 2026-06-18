@@ -1,5 +1,6 @@
 import type { AppAction } from "../../app-actions";
 import { INSPECTOR_TABS } from "../../components/inspector";
+import { isDown, isUp } from "./keys";
 import type { AppState, ResourceKind, ResourceListItem } from "../../../lib/k8s/types";
 
 export function handlePaneNavigation(
@@ -18,7 +19,7 @@ export function handlePaneNavigation(
   if (state.activePane === "clusters") {
     const currentIndex = Math.max(0, state.resourceKinds.findIndex((kind) => kind.name === state.selectedKind));
 
-    if ((key.name === "up" || key.name === "k") && currentIndex > 0) {
+    if (isUp(key) && currentIndex > 0) {
       const nextKind = state.resourceKinds[currentIndex - 1];
       if (nextKind) {
         dispatch({ type: "setSelectedKind", kind: nextKind.name });
@@ -26,7 +27,7 @@ export function handlePaneNavigation(
       return true;
     }
 
-    if ((key.name === "down" || key.name === "j") && currentIndex < state.resourceKinds.length - 1) {
+    if (isDown(key) && currentIndex < state.resourceKinds.length - 1) {
       const nextKind = state.resourceKinds[currentIndex + 1];
       if (nextKind) {
         dispatch({ type: "setSelectedKind", kind: nextKind.name });
@@ -49,7 +50,7 @@ export function handlePaneNavigation(
       filteredResources.findIndex((resource) => resource.ref.name === visibleSelectedResourceName),
     );
 
-    if ((key.name === "up" || key.name === "k") && currentIndex > 0) {
+    if (isUp(key) && currentIndex > 0) {
       const nextResource = filteredResources[currentIndex - 1];
       if (nextResource) {
         dispatch({ type: "setSelectedResourceName", name: nextResource.ref.name });
@@ -57,7 +58,7 @@ export function handlePaneNavigation(
       return true;
     }
 
-    if ((key.name === "down" || key.name === "j") && currentIndex < filteredResources.length - 1) {
+    if (isDown(key) && currentIndex < filteredResources.length - 1) {
       const nextResource = filteredResources[currentIndex + 1];
       if (nextResource) {
         dispatch({ type: "setSelectedResourceName", name: nextResource.ref.name });

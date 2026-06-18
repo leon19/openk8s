@@ -67,7 +67,7 @@ export function ResourceRows({
             GLYPHS.dotEmpty;
 
           const hasActiveForward = activeForwardKeys.has(
-            `${resource.ref.kind.toLowerCase()}:${resource.ref.name}`
+            `${resource.ref.kind.toLowerCase()}:${resource.ref.namespace ?? "cluster"}:${resource.ref.name}`
           );
 
           // Metrics suffix

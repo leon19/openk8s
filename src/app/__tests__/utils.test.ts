@@ -10,7 +10,6 @@ import {
   parseLocalPort,
   statusTone,
   kindDescription,
-  currentKindLabel,
   resourcePreview,
   normalizeFilter,
   filterResources,
@@ -187,19 +186,6 @@ describe("kindDescription", () => {
   });
 });
 
-// ── currentKindLabel ─────────────────────────────────────────────────────────
-
-describe("currentKindLabel", () => {
-  test("finds kind by name", () => {
-    const kinds: ResourceKind[] = [{ name: "pods", namespaced: true, shortNames: ["po"] }];
-    expect(currentKindLabel({ resourceKinds: kinds, selectedKind: "pods" })).toBe("pods");
-  });
-
-  test("falls back to selected kind string", () => {
-    expect(currentKindLabel({ resourceKinds: [], selectedKind: "pods" })).toBe("pods");
-  });
-});
-
 // ── resourcePreview ──────────────────────────────────────────────────────────
 
 describe("resourcePreview", () => {
@@ -356,6 +342,11 @@ describe("truncate", () => {
 
   test("handles single-char limit", () => {
     expect(truncate("ab", 1)).toBe("\u2026");
+  });
+
+  test("handles zero maxLen", () => {
+    expect(truncate("abc", 0)).toBe("\u2026");
+    expect(truncate("", 0)).toBe("");
   });
 });
 

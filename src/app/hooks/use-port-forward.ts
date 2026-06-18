@@ -6,6 +6,7 @@ import type { ActivePortForward, ResourceDetail, ResourceRef } from "../../lib/k
 import type { StartPortForwardLifecycleOptions } from "../utils";
 import { portForwardId, statusLine } from "../utils";
 import { KubectlService } from "../../lib/kubectl/kubectl-service";
+import { safeKill } from "../../lib/kubectl/spawn-utils";
 
 export function usePortForward(
   dispatch: React.Dispatch<AppAction>,
@@ -22,7 +23,7 @@ export function usePortForward(
       return;
     }
 
-    child.kill("SIGINT");
+    safeKill(child, "SIGINT");
   };
 
   const openPortForwardOverlay = (
@@ -108,7 +109,21 @@ export function usePortForward(
     child.stdout?.on("data", handleOutput);
     child.stderr?.on("data", handleOutput);
 
+    let handled = false;
+    const reportFailure = (): void => {
+      if (handled) return;
+      handled = true;
+      portForwardProcessesRef.current.delete(id);
+      dispatch({ type: "removeActivePortForward", id });
+    };
+
     child.on("close", (code, signal) => {
+      if (handled) {
+        portForwardProcessesRef.current.delete(id);
+        dispatch({ type: "removeActivePortForward", id });
+        return;
+      }
+      handled = true;
       portForwardProcessesRef.current.delete(id);
       dispatch({ type: "removeActivePortForward", id });
 
@@ -135,8 +150,7 @@ export function usePortForward(
     });
 
     child.on("error", (error) => {
-      portForwardProcessesRef.current.delete(id);
-      dispatch({ type: "removeActivePortForward", id });
+      reportFailure();
       toastError(error);
       dispatch({
         type: "setStatusMessage",

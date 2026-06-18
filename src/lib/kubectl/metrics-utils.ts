@@ -8,16 +8,30 @@ export function parseCpuNano(value: string): number {
 
 export function parseMemBytes(value: string): number {
   if (!value) return 0;
-  const units: Record<string, number> = {
-    Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4,
-    K: 1000, M: 1000 ** 2, G: 1000 ** 3, T: 1000 ** 4,
-  };
-  for (const [suffix, mult] of Object.entries(units)) {
+  // Order matters: multi-character (binary) suffixes must be checked before their
+  // single-letter decimal counterparts (e.g. "Ki" before "K").
+  const units: Array<[string, number]> = [
+    ["Ei", 1024 ** 6],
+    ["Pi", 1024 ** 5],
+    ["Ti", 1024 ** 4],
+    ["Gi", 1024 ** 3],
+    ["Mi", 1024 ** 2],
+    ["Ki", 1024],
+    ["E", 1000 ** 6],
+    ["P", 1000 ** 5],
+    ["T", 1000 ** 4],
+    ["G", 1000 ** 3],
+    ["M", 1000 ** 2],
+    ["K", 1000],
+  ];
+  for (const [suffix, mult] of units) {
     if (value.endsWith(suffix)) {
-      return Number.parseFloat(value) * mult;
+      const n = Number.parseFloat(value);
+      return Number.isFinite(n) ? n * mult : 0;
     }
   }
-  return Number.parseFloat(value) || 0;
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? n : 0;
 }
 
 export function formatCpu(nano: number): string {

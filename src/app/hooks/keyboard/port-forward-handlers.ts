@@ -3,6 +3,7 @@ import type { AppState, ActivePortForward, ResourceRef, ResourceKind, ResourceDe
 import type { StartPortForwardLifecycleOptions } from "../../utils";
 import { parseLocalPort } from "../../utils";
 import { buildPortForwardEntries } from "../../components/overlays";
+import { isDown, isUp } from "./keys";
 
 export function handlePortForwardKeys(
   key: { name: string },
@@ -28,23 +29,27 @@ export function handlePortForwardKeys(
 
   const pfEntries = buildPortForwardEntries(activeDetail?.portForwards ?? [], selectedResourcePortForwards);
 
-  if (key.name === "up" || key.name === "k") {
-    const newIndex = Math.max(0, overlayIndex - 1);
-    setOverlayIndex(newIndex);
-    const entry = pfEntries[newIndex];
-    if (entry && !entry.activeForward) {
-      setPortForwardLocalPort(String(entry.suggestedLocalPort));
-    }
+  if (isUp(key)) {
+    setOverlayIndex((current) => {
+      const newIndex = Math.max(0, current - 1);
+      const entry = pfEntries[newIndex];
+      if (entry && !entry.activeForward) {
+        setPortForwardLocalPort(String(entry.suggestedLocalPort));
+      }
+      return newIndex;
+    });
     return true;
   }
 
-  if (key.name === "down" || key.name === "j") {
-    const newIndex = Math.min(Math.max(0, pfEntries.length - 1), overlayIndex + 1);
-    setOverlayIndex(newIndex);
-    const entry = pfEntries[newIndex];
-    if (entry && !entry.activeForward) {
-      setPortForwardLocalPort(String(entry.suggestedLocalPort));
-    }
+  if (isDown(key)) {
+    setOverlayIndex((current) => {
+      const newIndex = Math.min(Math.max(0, pfEntries.length - 1), current + 1);
+      const entry = pfEntries[newIndex];
+      if (entry && !entry.activeForward) {
+        setPortForwardLocalPort(String(entry.suggestedLocalPort));
+      }
+      return newIndex;
+    });
     return true;
   }
 

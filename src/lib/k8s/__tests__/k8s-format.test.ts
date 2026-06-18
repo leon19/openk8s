@@ -39,4 +39,21 @@ describe("formatAge", () => {
   test("returns '-' for invalid date", () => {
     expect(formatAge("not-a-date")).toBe("-");
   });
+
+  test("parses helm-style timestamp with offset as UTC", () => {
+    const result = formatAge("2024-01-15 10:30:00.000000000 +0000 UTC");
+    expect(result).not.toBe("-");
+  });
+
+  test("parses helm-style timestamp without offset as UTC (not local)", () => {
+    // Regression: helm values without +0000 used to be parsed in local time.
+    // Using a far-past date so the result is well-formed regardless of timezone.
+    const result = formatAge("2000-01-01 00:00:00.000 UTC");
+    expect(result).toMatch(/^\d+d$/);
+  });
+
+  test("does not double-append Z to ISO strings", () => {
+    const result = formatAge("2024-01-15T10:30:00Z");
+    expect(result).not.toBe("-");
+  });
 });

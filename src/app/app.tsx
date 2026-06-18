@@ -1,9 +1,18 @@
 import { type ScrollBoxRenderable } from "@opentui/core";
 import { useRenderer, useTerminalDimensions } from "@opentui/react";
-import { useCallback, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { DEFAULT_NAMESPACE, initialState, reducer } from "./app-state";
 import { loadPersistedState } from "./persistence";
+import {
+  INSPECTOR_MIN_WIDTH,
+  INSPECTOR_PANE_WIDTH,
+  KIND_PANE_WIDTH,
+  POLL_CLUSTER_MS,
+  POLL_METRICS_MS,
+  POLL_RESOURCE_MS,
+  TOAST_DURATION_MS,
+} from "./constants";
 import {
   FILTER_BACKGROUND,
   GLYPHS,
@@ -14,13 +23,12 @@ import {
   PANEL_BORDER_ACTIVE,
   RESOURCE_SURFACE,
   SURFACE,
-  TEXT_MUTED,
+  ATTR_DIM,
   TEXT_PRIMARY,
   TEXT_SUBTLE,
   paneBorder,
 } from "./theme";
 import {
-  currentKindLabel,
   filterResources,
   formatClusterName,
   nextVisibleResourceName,
@@ -32,7 +40,7 @@ import {
 } from "./utils";
 import { usePollingTick } from "./use-polling-tick";
 import { useFooterHints, useFooterHintRows } from "./use-footer-hints";
-import { InspectorBody, InspectorTabs, INSPECTOR_TABS } from "./components/inspector";
+import { InspectorBody, InspectorTabs } from "./components/inspector";
 import { KindRows } from "./components/kind-rows";
 import { ResourceRows } from "./components/resource-rows";
 import { Header } from "./components/header";
@@ -86,8 +94,7 @@ export function App() {
     const { activeContext, activeNamespace } = loadPersistedState();
     return {
       ...initialState,
-      ...(activeContext !== undefined ? { activeContext } : {}),
-      ...(activeNamespace !== undefined ? { activeNamespace } : {}),
+      ...(activeContext !== undefined ? { activeContext } : {}),      ...(activeNamespace !== undefined ? { activeNamespace } : {}),
     };
   });
   const [overlayIndex, setOverlayIndex] = useState(0);
@@ -104,9 +111,9 @@ export function App() {
   const logsActionsRef = useRef<LogsDialogActions | null>(null);
   const notificationTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  const clusterPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: 30_000 });
-  const viewPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: 5_000 });
-  const metricsPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: 15_000 });
+  const clusterPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: POLL_CLUSTER_MS });
+  const viewPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: POLL_RESOURCE_MS });
+  const metricsPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: POLL_METRICS_MS });
 
   const selectedKind = useMemo(
     () => state.resourceKinds.find((kind) => kind.name === state.selectedKind),
@@ -191,27 +198,24 @@ export function App() {
   );
 
   const activeForwardKeys = useMemo(
-    () => new Set(state.activePortForwards.map((f) => `${f.ref.kind.toLowerCase()}:${f.ref.name}`)),
+    () => new Set(state.activePortForwards.map((f) => `${f.ref.kind.toLowerCase()}:${f.ref.namespace ?? "cluster"}:${f.ref.name}`)),
     [state.activePortForwards],
   );
 
-  const selectedKindLabel = useMemo(
-    () => currentKindLabel({ resourceKinds: state.resourceKinds, selectedKind: state.selectedKind }),
-    [state.resourceKinds, state.selectedKind],
-  );
+  const selectedKindLabel = state.selectedKind;
 
-  const footerHints = useFooterHints(filterMode, state, activeResourceRef, activeDetail, selectedResourcePortForwards, deleteTargets, kubectl);
+  const footerHints = useFooterHints(filterMode, state.activePane, activeResourceRef, activeDetail, selectedResourcePortForwards, deleteTargets, kubectl);
   const { footerHintsRow1, footerHintsRow2 } = useFooterHintRows(footerHints, dims.width);
 
   // ── Hooks ─────────────────────────────────────────────────────────────────
 
   const toast = useCallback((tone: NotificationTone, message: string): void => {
-    const id = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = `notif-${crypto.randomUUID()}`;
     dispatch({ type: "pushNotification", notification: { id, tone, message } });
     const timer = setTimeout(() => {
       notificationTimersRef.current.delete(id);
       dispatch({ type: "dismissNotification", id });
-    }, 2_500);
+    }, TOAST_DURATION_MS);
     notificationTimersRef.current.set(id, timer);
   }, []);
 
@@ -236,6 +240,13 @@ export function App() {
   );
 
   useAppSideEffects(state, dispatch, portForwardProcessesRef, notificationTimersRef, activeResourceRef);
+
+  // If the terminal is too narrow to show the inspector, don't let focus rest on it.
+  useEffect(() => {
+    if (state.activePane === "inspector" && dims.width < INSPECTOR_MIN_WIDTH) {
+      dispatch({ type: "setActivePane", pane: "resources" });
+    }
+  }, [state.activePane, dims.width]);
 
   const openPortForwardOverlay = useCallback(() => {
     rawOpenPortForwardOverlay(activeDetail, selectedResourcePortForwards, setPortForwardLocalPort, setOverlayIndex, dispatch);
@@ -358,7 +369,7 @@ export function App() {
           title={PANE_TITLES.clusters}
           onMouseDown={() => dispatch({ type: "setActivePane", pane: "clusters" })}
           style={{
-            width: 34,
+            width: KIND_PANE_WIDTH,
             border: true,
             borderColor: paneBorder(state.activePane === "clusters"),
             borderStyle: "rounded",
@@ -374,7 +385,7 @@ export function App() {
             </text>
           </box>
           <box style={{ width: "100%" }}>
-            <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+            <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
               <span fg={KEY_HINT}>{GLYPHS.ns}</span>
               {` ${truncate(state.activeNamespace, 26)}`}
             </text>
@@ -385,7 +396,7 @@ export function App() {
             onActivate={() => dispatch({ type: "setActivePane", pane: "clusters" })}
             onSelect={(kind) => dispatch({ type: "setSelectedKind", kind })}
           />
-          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+          <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
             {"["}
             <span fg={KEY_HINT}>C</span>
             {"] cluster  ["}
@@ -427,7 +438,7 @@ export function App() {
               flexDirection: "row",
             }}
           >
-            <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
+            <text fg={TEXT_SUBTLE} attributes={ATTR_DIM}>
               Filter:
             </text>
             <input
@@ -456,12 +467,12 @@ export function App() {
         </box>
 
         {/* Inspector pane — hidden when terminal is too narrow */}
-        {dims.width >= 110 && (
+        {dims.width >= INSPECTOR_MIN_WIDTH && (
         <box
           title={PANE_TITLES.inspector}
           onMouseDown={() => dispatch({ type: "setActivePane", pane: "inspector" })}
           style={{
-            width: 52,
+            width: INSPECTOR_PANE_WIDTH,
             border: true,
             borderColor: paneBorder(state.activePane === "inspector"),
             borderStyle: "rounded",

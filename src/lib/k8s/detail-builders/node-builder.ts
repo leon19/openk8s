@@ -4,17 +4,17 @@ import type { KubernetesResource } from "../resource-parser";
 
 export function buildNodeSections(resource: KubernetesResource): ResourceDetailSection[] {
   const status = resource.status ?? {};
-  const raw = resource as unknown as Record<string, unknown>;
+  const spec = asRecord(resource.spec) ?? {};
 
-  const nodeInfo = (status.nodeInfo ?? {}) as Record<string, unknown>;
-  const capacity = (status.capacity ?? {}) as Record<string, unknown>;
-  const allocatable = (status.allocatable ?? {}) as Record<string, unknown>;
+  const nodeInfo = asRecord(status.nodeInfo) ?? {};
+  const capacity = asRecord(status.capacity) ?? {};
+  const allocatable = asRecord(status.allocatable) ?? {};
 
   const infoLines = [
-    `kubeletVersion: ${String(nodeInfo.kubeletVersion ?? "-")}`,
-    `containerRuntime: ${String(nodeInfo.containerRuntimeVersion ?? "-")}`,
-    `osImage: ${String(nodeInfo.osImage ?? "-")}`,
-    `architecture: ${String(nodeInfo.architecture ?? "-")}`,
+    `kubeletVersion: ${asString(nodeInfo.kubeletVersion) ?? "-"}`,
+    `containerRuntime: ${asString(nodeInfo.containerRuntimeVersion) ?? "-"}`,
+    `osImage: ${asString(nodeInfo.osImage) ?? "-"}`,
+    `architecture: ${asString(nodeInfo.architecture) ?? "-"}`,
   ];
 
   const capacityLines = Object.entries(capacity).map(([k, v]) => {
@@ -25,12 +25,23 @@ export function buildNodeSections(resource: KubernetesResource): ResourceDetailS
   const conditions = asArray(status.conditions)
     .map((c) => asRecord(c))
     .filter((c): c is Record<string, unknown> => c !== undefined)
-    .map((c) => `${asString(c.type) ?? "Condition"}: ${asString(c.status) ?? "-"}  ${asString(c.reason) ?? ""}`);
+    .map((c) => {
+      const type = asString(c.type) ?? "Condition";
+      const conditionStatus = asString(c.status) ?? "-";
+      const reason = asString(c.reason);
+      return reason ? `${type}: ${conditionStatus}  ${reason}` : `${type}: ${conditionStatus}`;
+    });
 
-  const taints = asArray((raw.spec as Record<string, unknown> | undefined)?.taints)
+  // kubectl convention: key=value:effect (or key:effect when value-less)
+  const taints = asArray(spec.taints)
     .map((t) => asRecord(t))
     .filter((t): t is Record<string, unknown> => t !== undefined)
-    .map((t) => `${asString(t.key) ?? "key"}:${asString(t.effect) ?? "NoSchedule"}${t.value ? `=${String(t.value)}` : ""}`);
+    .map((t) => {
+      const key = asString(t.key) ?? "key";
+      const effect = asString(t.effect) ?? "NoSchedule";
+      const value = asString(t.value);
+      return value ? `${key}=${value}:${effect}` : `${key}:${effect}`;
+    });
 
   return [
     { title: "Node Info", lines: infoLines },

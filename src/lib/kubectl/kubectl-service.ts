@@ -84,6 +84,24 @@ export type {
 
 const KUBECTL_TIMEOUT_MS = 15_000;
 
+interface NamespacedOptions {
+  context: string;
+  namespace?: string | undefined;
+  namespaced?: boolean | undefined;
+}
+
+function buildContextArgs(options: NamespacedOptions): string[] {
+  const args = ["--context", options.context];
+  if (options.namespaced && options.namespace !== undefined) {
+    args.push("-n", options.namespace);
+  }
+  return args;
+}
+
+function buildHelmBaseArgs(options: { context: string; namespace: string }): string[] {
+  return ["--kube-context", options.context, "-n", options.namespace];
+}
+
 export class KubectlService {
   async isAvailable(): Promise<boolean> {
     try {
@@ -213,13 +231,19 @@ export class KubectlService {
     jsonArgs.push("-o", "json");
     yamlArgs.push("-o", "yaml");
 
-    const [resource, yaml, describe] = await Promise.all([
+    const [resource, yaml, describeResult] = await Promise.allSettled([
       runJson<KubernetesResource>({ command: "kubectl", args: jsonArgs, timeoutMs: KUBECTL_TIMEOUT_MS }),
       runText({ command: "kubectl", args: yamlArgs, timeoutMs: KUBECTL_TIMEOUT_MS }),
-      runText({ command: "kubectl", args: describeArgs, timeoutMs: KUBECTL_TIMEOUT_MS }).catch(() => ""),
+      runText({ command: "kubectl", args: describeArgs, timeoutMs: KUBECTL_TIMEOUT_MS }),
     ]);
 
-    return buildResourceDetail({ resourceKind: options.resourceKind, resource, yaml, describe });
+    if (resource.status !== "fulfilled") {
+      throw resource.reason;
+    }
+    const yamlText = yaml.status === "fulfilled" ? yaml.value : "";
+    const describe = describeResult.status === "fulfilled" ? describeResult.value : "";
+
+    return buildResourceDetail({ resourceKind: options.resourceKind, resource: resource.value, yaml: yamlText, describe });
   }
 
   async listResourceEvents(options: ListResourceEventsOptions): Promise<EventItem[]> {
@@ -284,11 +308,7 @@ export class KubectlService {
       throw new Error(`Logs are not supported yet for ${options.resourceRef.kind}`);
     }
 
-    const args = ["--context", options.context];
-
-    if (options.namespaced) {
-      args.push("-n", options.namespace);
-    }
+    const args = buildContextArgs(options);
 
     const tail = options.logOptions?.tail ?? 120;
     const since = options.logOptions?.since;
@@ -307,7 +327,7 @@ export class KubectlService {
     }
 
     if (logTarget.includeAllPods) {
-      args.push("--all-pods=true");
+      args.push("--all-containers=true");
     }
 
     if (options.container) {
@@ -325,11 +345,7 @@ export class KubectlService {
       throw new Error(`Scale is not supported yet for ${options.resourceRef.kind}`);
     }
 
-    const args = ["--context", options.context];
-
-    if (options.namespaced) {
-      args.push("-n", options.namespace);
-    }
+    const args = buildContextArgs(options);
 
     args.push("scale", normalizeResourceTarget(options.resourceRef), `--replicas=${options.replicas}`);
 
@@ -341,11 +357,7 @@ export class KubectlService {
       throw new Error(`Rollout restart is not supported yet for ${options.resourceRef.kind}`);
     }
 
-    const args = ["--context", options.context];
-
-    if (options.namespaced) {
-      args.push("-n", options.namespace);
-    }
+    const args = buildContextArgs(options);
 
     args.push("rollout", "restart", normalizeResourceTarget(options.resourceRef));
 
@@ -357,11 +369,7 @@ export class KubectlService {
       return this.uninstallHelmRelease(options);
     }
 
-    const args = ["--context", options.context];
-
-    if (options.namespaced) {
-      args.push("-n", options.namespace);
-    }
+    const args = buildContextArgs(options);
 
     args.push("delete", normalizeResourceTarget(options.resourceRef));
 
@@ -369,11 +377,7 @@ export class KubectlService {
   }
 
   startShell(options: StartShellOptions): ChildProcess {
-    const args = ["--context", options.context];
-
-    if (options.namespaced) {
-      args.push("-n", options.namespace);
-    }
+    const args = buildContextArgs(options);
 
     const kind = normalizeKind(options.resourceRef.kind);
     const target = kind === "pod" || kind === "pods" ? `pod/${options.resourceRef.name}` : normalizeResourceTarget(options.resourceRef);
@@ -384,11 +388,7 @@ export class KubectlService {
   }
 
   editResource(options: EditResourceOptions): ChildProcess {
-    const args = ["--context", options.context];
-
-    if (options.namespaced) {
-      args.push("-n", options.namespace);
-    }
+    const args = buildContextArgs(options);
 
     args.push("edit", normalizeResourceTarget(options.resourceRef));
 
@@ -529,7 +529,7 @@ export class KubectlService {
     const parsed = await runJson<SecretResponse>({ command: "kubectl", args, timeoutMs: KUBECTL_TIMEOUT_MS });
     const encoded = parsed.data?.[options.key];
 
-    if (!encoded) {
+    if (encoded === undefined) {
       throw new Error(`Key "${options.key}" not found in secret "${options.name}"`);
     }
 
@@ -547,7 +547,7 @@ export class KubectlService {
   }
 
   private async listHelmReleases(options: ListResourcesOptions): Promise<ResourceListItem[]> {
-    const args = ["list", "--kube-context", options.context, "-n", options.namespace, "-o", "json"];
+    const args = ["list", ...buildHelmBaseArgs(options), "-o", "json"];
     const result = await runCommand({ command: "helm", args, timeoutMs: KUBECTL_TIMEOUT_MS });
     const items = JSON.parse(result.stdout) as HelmListItem[];
 
@@ -564,7 +564,7 @@ export class KubectlService {
   }
 
   private async getHelmReleaseDetail(options: GetResourceDetailOptions): Promise<ResourceDetail> {
-    const baseArgs = ["--kube-context", options.context, "-n", options.namespace];
+    const baseArgs = buildHelmBaseArgs(options);
 
     const [statusResult, valuesResult] = await Promise.all([
       runCommand({ command: "helm", args: ["status", options.name, ...baseArgs, "-o", "json"], timeoutMs: KUBECTL_TIMEOUT_MS }),
@@ -621,7 +621,7 @@ export class KubectlService {
   private async uninstallHelmRelease(options: DeleteResourceOptions): Promise<void> {
     await runCommand({
       command: "helm",
-      args: ["uninstall", options.resourceRef.name, "--kube-context", options.context, "-n", options.namespace],
+      args: ["uninstall", options.resourceRef.name, ...buildHelmBaseArgs(options)],
       timeoutMs: KUBECTL_TIMEOUT_MS,
     });
   }

@@ -1,7 +1,8 @@
 import {
   asArray, asNumber, asPort, asRecord, asString,
-  extractContainerNames, isPodKind, normalizeKind,
+  extractContainerNames, extractContainerPorts, isPodKind, normalizeKind,
   suggestedLocalPort, summarizeIngressHosts, summarizeLabels,
+  supportsDirectPortForward,
 } from "../resource-parser";
 import type { ResourceDetailSection, ResourceKind, ResourcePortForward } from "../types";
 import type { KubernetesResource } from "../resource-parser";
@@ -24,29 +25,15 @@ export function buildPortForward(
       .map((port) => asPort(asRecord(port)?.port))
       .filter((port): port is number => port !== undefined);
   } else if (isPodKind(kindName)) {
-    remotePorts = extractContainerPortsFromSpec(spec);
+    remotePorts = extractContainerPorts(spec);
   } else {
-    remotePorts = extractContainerPortsFromSpec(asRecord(spec.template)?.spec);
+    remotePorts = extractContainerPorts(asRecord(spec.template)?.spec);
   }
 
   return remotePorts.map((remotePort) => ({
     localPort: suggestedLocalPort(remotePort),
     remotePort,
   }));
-}
-
-function extractContainerPortsFromSpec(specValue: unknown): number[] {
-  const spec = asRecord(specValue);
-  if (!spec) return [];
-  return asArray(spec.containers)
-    .map((container) => asRecord(container))
-    .filter((c): c is Record<string, unknown> => c !== undefined)
-    .flatMap((c) => asArray(c.ports).map((p) => asPort(asRecord(p)?.containerPort)).filter((p): p is number => p !== undefined));
-}
-
-function supportsDirectPortForward(kind: string): boolean {
-  const normalized = normalizeKind(kind);
-  return ["pod", "pods", "service", "services", "deployment", "deployments", "replicaset", "replicasets", "statefulset", "statefulsets"].includes(normalized);
 }
 
 export function buildOverviewSection(

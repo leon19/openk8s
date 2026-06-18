@@ -142,14 +142,23 @@ export interface GenericListItem {
     name?: string | undefined;
     namespace?: string | undefined;
     creationTimestamp?: string | undefined;
+    labels?: Record<string, string> | undefined;
   } | undefined;
   spec?: Record<string, unknown> | undefined;
   status?: Record<string, unknown> | undefined;
+  // Event-only fields
   type?: string | undefined;
   reason?: string | undefined;
   message?: string | undefined;
   lastTimestamp?: string | undefined;
   firstTimestamp?: string | undefined;
+  // RBAC fields
+  rules?: unknown[] | undefined;
+  roleRef?: Record<string, unknown> | undefined;
+  subjects?: unknown[] | undefined;
+  // ServiceAccount fields
+  secrets?: unknown[] | undefined;
+  imagePullSecrets?: unknown[] | undefined;
 }
 
 export interface GenericListResponse {
@@ -218,7 +227,7 @@ export interface HelmStatusResponse {
 }
 
 export interface ApiResourcesResponse {
-  resources: ApiResourceItem[];
+  resources?: ApiResourceItem[] | undefined;
 }
 
 export interface ApiResourceItem {

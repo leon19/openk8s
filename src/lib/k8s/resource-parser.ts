@@ -19,12 +19,17 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
+/**
+ * Returns the value if it is a non-empty string, otherwise undefined.
+ * Note: an explicitly-empty string is treated as absent — callers that need
+ * to preserve empty strings should read the field directly.
+ */
 export function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 export function asNumber(value: unknown): number | undefined {
-  return typeof value === "number" ? value : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 export function asBoolean(value: unknown): boolean | undefined {
@@ -33,6 +38,16 @@ export function asBoolean(value: unknown): boolean | undefined {
 
 export function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
+}
+
+/**
+ * Returns the records (objects) within an array, dropping non-object entries.
+ * Convenience for the common `asArray(x).map(asRecord).filter(isRecord)` pattern.
+ */
+export function recordsOf(value: unknown): Record<string, unknown>[] {
+  return asArray(value)
+    .map(asRecord)
+    .filter((entry): entry is Record<string, unknown> => entry !== undefined);
 }
 
 export function summarizeLabels(labels?: Record<string, string> | undefined): string {
@@ -150,7 +165,7 @@ export function formatContainerState(value: unknown): string {
   const state = asRecord(value);
 
   if (!state) {
-    return "waiting";
+    return "unknown";
   }
 
   if (state.running) {

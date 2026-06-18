@@ -2,6 +2,7 @@ import type { AppAction } from "../../app-actions";
 import type { AppState, ResourceListItem, ResourceKind, ResourceRef } from "../../../lib/k8s/types";
 import { deleteStatusMessage, statusLine } from "../../utils";
 import { KubectlService } from "../../../lib/kubectl/kubectl-service";
+import { isDown, isUp } from "./keys";
 
 export function handleGenericEscape(
   key: { name: string },
@@ -35,13 +36,13 @@ export function handleOverlayNavigation(
           ? []
           : [];
 
-  if (key.name === "up") {
+  if (isUp(key)) {
     setOverlayIndex((current) => Math.max(0, current - 1));
     return true;
   }
 
-  if (key.name === "down") {
-    setOverlayIndex((current) => Math.min(items.length - 1, current + 1));
+  if (isDown(key)) {
+    setOverlayIndex((current) => Math.max(0, Math.min(items.length - 1, current + 1)));
     return true;
   }
 

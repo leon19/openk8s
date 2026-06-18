@@ -200,8 +200,8 @@ export function InspectorBody({
               Loading resource detail...
             </text>
           ) : (
-            fallbackLines.map((line) => (
-              <text key={line} fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+            fallbackLines.map((line, index) => (
+              <text key={`${index}:${line}`} fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
                 {line}
               </text>
             ))

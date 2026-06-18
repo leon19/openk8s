@@ -1,9 +1,16 @@
 import { formatAge } from "../k8s/k8s-format";
+import { asRecord, asString } from "../k8s/resource-parser";
 import type { ResourceKind, ResourceRef } from "../k8s/types";
 import type { GenericListItem } from "./kubectl-types";
 
 export function normalizeKind(kind: string): string {
   return kind.trim().toLowerCase();
+}
+
+export const HELM_RELEASE_KIND = "helmreleases";
+
+export function isHelmRelease(ref: { kind: string } | undefined): ref is { kind: string } {
+  return ref !== undefined && normalizeKind(ref.kind) === HELM_RELEASE_KIND;
 }
 
 export function normalizeResourceTarget(ref: ResourceRef): string {
@@ -77,8 +84,8 @@ export function supportsScale(ref: ResourceRef): boolean {
   return ["deployment", "deployments", "statefulset", "statefulsets", "replicaset", "replicasets"].includes(kind);
 }
 
-export function parseKubectlError(stderr: string, args: string[]): Error {
-  const message = stderr.trim() || `kubectl ${args.join(" ")} failed`;
+export function parseKubectlError(stderr: string, args: string[], command = "kubectl"): Error {
+  const message = stderr.trim() || `${command} ${args.join(" ")} failed`;
   return new Error(message);
 }
 
@@ -114,9 +121,7 @@ export function resourceStatus(resource: GenericListItem): string {
   }
 
   if (kind === "rolebinding" || kind === "clusterrolebinding") {
-    const subjects = Array.isArray((resource as unknown as Record<string, unknown>).subjects)
-      ? ((resource as unknown as Record<string, unknown>).subjects as unknown[])
-      : [];
+    const subjects = Array.isArray(resource.subjects) ? resource.subjects : [];
     return `${subjects.length} subjects`;
   }
 
@@ -164,9 +169,9 @@ export function resourceSummary(resource: GenericListItem): string {
   }
 
   if (kind === "node") {
-    const nodeInfo = (status.nodeInfo ?? {}) as Record<string, unknown>;
-    const kubeletVersion = typeof nodeInfo.kubeletVersion === "string" ? nodeInfo.kubeletVersion : "";
-    const labels = (resource as unknown as { metadata?: { labels?: Record<string, string> } }).metadata?.labels ?? {};
+    const nodeInfo = asRecord(status.nodeInfo) ?? {};
+    const kubeletVersion = asString(nodeInfo.kubeletVersion) ?? "";
+    const labels = resource.metadata?.labels ?? {};
     const roles = Object.keys(labels)
       .filter((k) => k.startsWith("node-role.kubernetes.io/"))
       .map((k) => k.replace("node-role.kubernetes.io/", ""))
@@ -175,14 +180,14 @@ export function resourceSummary(resource: GenericListItem): string {
   }
 
   if (kind === "role" || kind === "clusterrole") {
-    const rules = (resource as unknown as { rules?: unknown[] }).rules ?? [];
+    const rules = Array.isArray(resource.rules) ? resource.rules : [];
     return `${rules.length} rules`;
   }
 
   if (kind === "rolebinding" || kind === "clusterrolebinding") {
-    const roleRef = (resource as unknown as { roleRef?: Record<string, unknown> }).roleRef;
+    const roleRef = resource.roleRef;
     if (roleRef) {
-      return `\u2192 ${roleRef.kind ?? ""}/${roleRef.name ?? ""}`;
+      return `\u2192 ${asString(roleRef.kind) ?? ""}/${asString(roleRef.name) ?? ""}`;
     }
     return "";
   }

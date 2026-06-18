@@ -1,5 +1,6 @@
 import type { AppAction } from "../../app-actions";
 import type { AppState, ResourceRef, ResourceKind, ResourceDetail, NotificationTone } from "../../../lib/k8s/types";
+import { isHelmRelease } from "../../../lib/kubectl/kubectl-helpers";
 import { KubectlService } from "../../../lib/kubectl/kubectl-service";
 
 export function handleHelmRollbackKeys(
@@ -19,7 +20,8 @@ export function handleHelmRollbackKeys(
     const namespace = state.activeNamespace;
     const name = activeResourceRef.name;
     const revisionStr = state.helmRollbackRevision.trim();
-    const revision = revisionStr ? Number.parseInt(revisionStr, 10) : undefined;
+    const parsedRevision = revisionStr ? Number.parseInt(revisionStr, 10) : undefined;
+    const revision = parsedRevision !== undefined && Number.isFinite(parsedRevision) ? parsedRevision : undefined;
 
     dispatch({ type: "setOverlay", overlay: undefined });
     dispatch({
@@ -62,14 +64,14 @@ export function handleHelmUpgradeKeys(
   if (state.overlay) return false;
 
   // B → Helm rollback overlay
-  if (key.name === "b" && activeResourceRef?.kind.toLowerCase() === "helmreleases" && state.activeContext) {
+  if (key.name === "b" && isHelmRelease(activeResourceRef) && state.activeContext) {
     dispatch({ type: "setHelmRollbackRevision", value: "" });
     dispatch({ type: "setOverlay", overlay: "helm-rollback" });
     return true;
   }
 
   // U → Helm upgrade --reuse-values
-  if (key.name === "u" && activeResourceRef?.kind.toLowerCase() === "helmreleases" && selectedKind && state.activeContext) {
+  if (key.name === "u" && isHelmRelease(activeResourceRef) && selectedKind && state.activeContext) {
     const chartName = activeDetail?.helmChart ?? "";
     if (!chartName) {
       dispatch({ type: "setStatusMessage", message: "Chart name unavailable — load the detail pane first" });

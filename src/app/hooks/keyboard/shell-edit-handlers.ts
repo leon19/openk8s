@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 
 import type { AppAction } from "../../app-actions";
 import type { AppState, ResourceRef, ResourceKind, ResourceDetail, NotificationTone } from "../../../lib/k8s/types";
+import { isHelmRelease } from "../../../lib/kubectl/kubectl-helpers";
 import { statusLine } from "../../utils";
 import { KubectlService } from "../../../lib/kubectl/kubectl-service";
 
@@ -20,7 +21,7 @@ export function handleShellKeys(
   if (state.overlay) return false;
 
   if (key.name === "x" && activeResourceRef && selectedKind && state.activeContext) {
-    if (activeResourceRef.kind.toLowerCase() === "helmreleases") {
+    if (isHelmRelease(activeResourceRef)) {
       dispatch({ type: "setStatusMessage", message: "Shell not supported for Helm releases" });
       return true;
     }
@@ -84,7 +85,7 @@ export function handleEditKeys(
     const namespace = state.activeNamespace;
     const namespaced = selectedKind.namespaced;
     const target = activeResourceRef;
-    const isHelm = target.kind.toLowerCase() === "helmreleases";
+    const isHelm = isHelmRelease(target);
 
     if (isHelm) {
       const chartName = activeDetail?.helmChart ?? "";
@@ -111,7 +112,10 @@ export function handleEditKeys(
       const editor = process.env.EDITOR ?? process.env.VISUAL ?? "vi";
       const editorChild = spawn(editor, [tmpPath], { env: process.env, stdio: "inherit" });
 
-      editorChild.on("close", (code) => {
+      let editHandled = false;
+      const finishEdit = (code: number | null): void => {
+        if (editHandled) return;
+        editHandled = true;
         if (code === 0) {
           kubectl
             .helmUpgradeValues({ context, namespace, name: target.name, chart: chartName, valuesFile: tmpPath })
@@ -130,9 +134,15 @@ export function handleEditKeys(
           dispatch({ type: "setStatusMessage", message: "Edit cancelled" });
           cleanupTmp();
         }
+      };
+
+      editorChild.on("close", (code) => {
+        finishEdit(code);
       });
 
       editorChild.on("error", (err) => {
+        if (editHandled) return;
+        editHandled = true;
         renderer.resume();
         toastError(err);
         cleanupTmp();
@@ -144,7 +154,10 @@ export function handleEditKeys(
 
       const editChild = kubectl.editResource({ context, namespace, resourceRef: target, namespaced });
 
+      let editClosed = false;
       editChild.on("close", (code) => {
+        if (editClosed) return;
+        editClosed = true;
         renderer.resume();
         if (code === 0) {
           dispatch({ type: "setStatusMessage", message: `Saved ${statusLine({ ref: target })}` });
@@ -155,17 +168,14 @@ export function handleEditKeys(
       });
 
       editChild.on("error", (err) => {
+        if (editClosed) return;
+        editClosed = true;
         renderer.resume();
         toastError(err);
         dispatch({ type: "setStatusMessage", message: `Edit failed for ${statusLine({ ref: target })}` });
       });
     }
     return true;
-  }
-
-  // Shift+S → scale dialog
-  if (key.shift && key.name === "s" && activeResourceRef && selectedKind && state.activeContext && kubectl.canScale(activeResourceRef)) {
-    return false; // handled by scale handler
   }
 
   return false;
@@ -183,6 +193,11 @@ export function handleScaleKeys(
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
 ): boolean {
   if (state.overlay !== "scale") return false;
+
+  if (key.name === "escape") {
+    dispatch({ type: "setOverlay", overlay: undefined });
+    return true;
+  }
 
   if (key.name === "return" && activeResourceRef && selectedKind && state.activeContext) {
     const replicas = Number.parseInt(scaleReplicasInput, 10);

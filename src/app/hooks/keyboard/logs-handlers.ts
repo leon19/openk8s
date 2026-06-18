@@ -3,6 +3,7 @@ import type { ScrollBoxRenderable } from "@opentui/core";
 import type { AppAction } from "../../app-actions";
 import type { AppState } from "../../../lib/k8s/types";
 import type { LogsDialogActions } from "../../components/overlays";
+import { isSlash } from "./keys";
 
 export function handleLogsKeys(
   key: { name: string; shift?: boolean; sequence?: string },
@@ -54,7 +55,7 @@ export function handleLogsKeys(
     } else if (key.name === "s") {
       setLogsInputMode("since");
       setLogsInputValue(state.logsOptions.since ?? "");
-    } else if (key.sequence === "/" || key.name === "slash") {
+    } else if (isSlash(key)) {
       setLogsSearchMode(true);
     } else if (key.name === "n" && !key.shift) {
       logsActionsRef.current?.nextMatch();
@@ -74,6 +75,7 @@ export function handleLogsKeys(
     setLogsInputValue("");
   } else if (logsSearchMode && key.name === "return") {
     setLogsSearchMode(false);
+    setLogsSearchText("");
   }
 
   return true;

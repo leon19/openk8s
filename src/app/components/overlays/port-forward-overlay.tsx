@@ -1,17 +1,14 @@
 import { TextAttributes } from "@opentui/core";
 
 import {
-  FILTER_BACKGROUND,
   GLYPHS,
   KEY_HINT,
   OVERLAY_SURFACE,
-  PANEL_BORDER_ACTIVE,
-  TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SUBTLE,
   toneStyles,
 } from "../../theme";
-import { DIALOG_LEFT, DIALOG_TOP, DIALOG_WIDTH } from "./shared";
+import { DIALOG_LEFT, DIALOG_TOP, DIALOG_WIDTH, KeyHintRow, TextInput } from "./shared";
 import type { ActivePortForward } from "../../../lib/k8s/types";
 
 export interface PortForwardEntry {
@@ -90,7 +87,7 @@ export function PortForwardOverlay({
         {`  ${target}`}
       </text>
 
-      <box style={{ flexDirection: "column", marginTop: 1 }}>
+      <scrollbox style={{ flexDirection: "column", marginTop: 1, flexGrow: 1 }}>
         {entries.map((entry, index) => {
           const selected = index === selectedIndex;
           const fwd = entry.activeForward;
@@ -101,7 +98,7 @@ export function PortForwardOverlay({
 
           return (
             <text
-              key={entry.remotePort}
+              key={`${entry.remotePort}:${entry.suggestedLocalPort}`}
               fg={selected ? TEXT_PRIMARY : TEXT_SUBTLE}
               attributes={selected ? undefined : TextAttributes.DIM}
             >
@@ -123,62 +120,25 @@ export function PortForwardOverlay({
             </text>
           );
         })}
-      </box>
+      </scrollbox>
 
       {selectedEntry && !selectedIsActive && (
-        <box
-          style={{
-            border: true,
-            borderColor: PANEL_BORDER_ACTIVE,
-            borderStyle: "rounded",
-            backgroundColor: FILTER_BACKGROUND,
-            paddingLeft: 1,
-            paddingRight: 1,
-            marginTop: 1,
-            height: 3,
-            justifyContent: "center",
-            alignItems: "center",
-            flexDirection: "row",
-          }}
-        >
-          <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-            Local:
-          </text>
-          <input
-            focused
-            value={localPortValue}
-            placeholder={String(selectedEntry.suggestedLocalPort)}
-            style={{ flexGrow: 1, marginLeft: 1 }}
-            onInput={onChange}
-            onChange={onChange}
-          />
-        </box>
+        <TextInput
+          label="Local:"
+          value={localPortValue}
+          placeholder={String(selectedEntry.suggestedLocalPort)}
+          onChange={onChange}
+        />
       )}
 
-      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
-        {anyInactive && (
-          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-            <span fg={KEY_HINT}>{GLYPHS.enter}</span>
-            {" start"}
-          </text>
-        )}
-        {anyActive && (
-          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-            <span fg={KEY_HINT}>{"X"}</span>
-            {" stop"}
-          </text>
-        )}
-        {entries.length > 1 && (
-          <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-            <span fg={KEY_HINT}>{"↑↓"}</span>
-            {" navigate"}
-          </text>
-        )}
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.esc}</span>
-          {" close"}
-        </text>
-      </box>
+      <KeyHintRow
+        hints={[
+          ...(anyInactive ? [[GLYPHS.enter, "start"] as [string, string]] : []),
+          ...(anyActive ? [["X", "stop"] as [string, string]] : []),
+          ...(entries.length > 1 ? [["↑↓", "navigate"] as [string, string]] : []),
+          [GLYPHS.esc, "close"],
+        ]}
+      />
     </box>
   );
 }

@@ -26,7 +26,8 @@ export const ROW_SELECTED = "#152040";
 export const ROW_SELECTED_ALT = "#111c38";
 
 // ── Text ──────────────────────────────────────────────────────────────────────
-export const TEXT_MUTED = TextAttributes.DIM;
+// Note: ATTR_DIM is a TextAttributes value (not a color); use it via the `attributes` prop.
+export const ATTR_DIM = TextAttributes.DIM;
 export const TEXT_PRIMARY = "#d4e1f7";
 export const TEXT_SUBTLE = "#6474a0";
 export const FILTER_BACKGROUND = "#090e1a";

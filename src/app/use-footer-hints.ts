@@ -1,16 +1,18 @@
 import { useMemo } from "react";
 
-import { GLYPHS, KEY_HINT, TEXT_MUTED, TEXT_SUBTLE } from "./theme";
-import type { AppState, ActivePortForward, ResourceDetail, ResourceRef } from "../lib/k8s/types";
+import { GLYPHS } from "./theme";
+import { FOOTER_PADDING, HINT_CELL_OVERHEAD } from "./constants";
+import type { ActivePortForward, PaneId, ResourceDetail, ResourceListItem, ResourceRef } from "../lib/k8s/types";
+import { isHelmRelease } from "../lib/kubectl/kubectl-helpers";
 import { KubectlService } from "../lib/kubectl/kubectl-service";
 
 export function useFooterHints(
   filterMode: boolean,
-  state: AppState,
+  activePane: PaneId,
   activeResourceRef: ResourceRef | undefined,
   activeDetail: ResourceDetail | undefined,
   selectedResourcePortForwards: ActivePortForward[],
-  deleteTargets: { length: number },
+  deleteTargets: ReadonlyArray<ResourceListItem>,
   kubectl: KubectlService,
 ): [string, string][] {
   return useMemo((): [string, string][] => {
@@ -22,12 +24,12 @@ export function useFooterHints(
       ];
     }
 
-    const isHelm = activeResourceRef?.kind.toLowerCase() === "helmreleases";
+    const isHelm = isHelmRelease(activeResourceRef);
     const hasResource = Boolean(activeResourceRef);
     const hasPortForwards =
       (activeDetail?.portForwards?.length ?? 0) > 0 || selectedResourcePortForwards.length > 0;
 
-    if (state.activePane === "clusters") {
+    if (activePane === "clusters") {
       return [
         [GLYPHS.tab, "panes"],
         ["↑↓", "kinds"],
@@ -35,7 +37,7 @@ export function useFooterHints(
       ];
     }
 
-    if (state.activePane === "inspector") {
+    if (activePane === "inspector") {
       return [
         [GLYPHS.tab, "panes"],
         ["←", "back"],
@@ -53,12 +55,9 @@ export function useFooterHints(
     if (!hasResource) return hints;
 
     if (isHelm) {
-      hints.push(
-        ["E", "edit values"],
-        ...(deleteTargets.length > 0 ? [["D", "delete"] as [string, string]] : []),
-        ["B", "rollback"],
-        ["U", "upgrade"],
-      );
+      hints.push(["E", "edit values"]);
+      if (deleteTargets.length > 0) hints.push(["D", "delete"]);
+      hints.push(["B", "rollback"], ["U", "upgrade"]);
     } else {
       hints.push(["L", "logs"], ["E", "edit"], ["X", "shell"]);
       if (hasPortForwards) hints.push(["F", "forward"]);
@@ -70,11 +69,12 @@ export function useFooterHints(
     return hints;
   }, [
     filterMode,
-    state.activePane,
+    activePane,
     activeResourceRef,
     activeDetail,
     selectedResourcePortForwards,
     deleteTargets,
+    kubectl,
   ]);
 }
 
@@ -83,14 +83,14 @@ export function useFooterHintRows(
   terminalWidth: number,
 ): { footerHintsRow1: [string, string][]; footerHintsRow2: [string, string][] } {
   return useMemo(() => {
-    const innerWidth = terminalWidth - 4;
+    const innerWidth = terminalWidth - FOOTER_PADDING;
     const row1: [string, string][] = [];
     const row2: [string, string][] = [];
     let used1 = 0;
     let used2 = 0;
 
     for (const [key, label] of footerHints) {
-      const w = key.length + label.length + 3;
+      const w = key.length + label.length + HINT_CELL_OVERHEAD;
       const gap1 = row1.length === 0 ? 0 : 2;
       const gap2 = row2.length === 0 ? 0 : 2;
       if (used1 + gap1 + w <= innerWidth) {

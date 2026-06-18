@@ -1,7 +1,10 @@
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
+import { parseKubectlError } from "./kubectl-helpers";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 let shutdownController: AbortController | undefined;
+
+const persistentProcesses = new Set<ChildProcess>();
 
 export function setAbortController(controller: AbortController): void {
   shutdownController = controller;
@@ -9,6 +12,20 @@ export function setAbortController(controller: AbortController): void {
 
 export function abortRunningProcesses(): void {
   shutdownController?.abort();
+  for (const child of persistentProcesses) {
+    safeKill(child, "SIGTERM");
+  }
+  persistentProcesses.clear();
+}
+
+export function safeKill(child: ChildProcess, signal: NodeJS.Signals = "SIGTERM"): void {
+  try {
+    if (child.exitCode === null && !child.killed) {
+      child.kill(signal);
+    }
+  } catch {
+    // ESRCH: process already exited. Safe to ignore.
+  }
 }
 
 export interface RunCommandOptions {
@@ -28,23 +45,30 @@ export function runCommand(options: RunCommandOptions): Promise<CommandResult> {
     const child = spawn(options.command, options.args, { env: process.env, stdio: ["pipe", "pipe", "pipe"] });
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-    const timeoutId = setTimeout(() => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      child.kill("SIGTERM");
-      reject(new Error(`${options.command} ${options.args.slice(0, 4).join(" ")} timed out after ${timeoutMs / 1_000}s`));
-    }, timeoutMs);
-
     const onShutdown = (): void => {
       if (settled) {
         return;
       }
       settled = true;
       clearTimeout(timeoutId);
-      child.kill("SIGTERM");
+      safeKill(child, "SIGTERM");
       reject(new Error("Application shutting down"));
+    };
+
+    const timeoutId = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      removeAbortListener();
+      safeKill(child, "SIGTERM");
+      reject(new Error(`${options.command} ${options.args.slice(0, 4).join(" ")} timed out after ${timeoutMs / 1_000}s`));
+    }, timeoutMs);
+
+    const removeAbortListener = (): void => {
+      if (shutdownController) {
+        shutdownController.signal.removeEventListener("abort", onShutdown);
+      }
     };
 
     if (shutdownController) {
@@ -68,12 +92,15 @@ export function runCommand(options: RunCommandOptions): Promise<CommandResult> {
 
     child.on("error", (error) => {
       clearTimeout(timeoutId);
+      removeAbortListener();
+      if (settled) return;
       settled = true;
       reject(error);
     });
 
     child.on("close", (code) => {
       clearTimeout(timeoutId);
+      removeAbortListener();
 
       if (settled) {
         return;
@@ -86,8 +113,7 @@ export function runCommand(options: RunCommandOptions): Promise<CommandResult> {
       }
 
       settled = true;
-      const message = stderr.trim() || `${options.command} ${options.args.join(" ")} failed`;
-      reject(new Error(message));
+      reject(parseKubectlError(stderr, options.args, options.command));
     });
   });
 }
@@ -101,8 +127,21 @@ export function runJson<T>(options: RunCommandOptions): Promise<T> {
 }
 
 export function startPersistentProcess(options: { command: string; args: string[]; stdio?: StdioOptions }): ChildProcess {
-  return spawn(options.command, options.args, {
+  const child = spawn(options.command, options.args, {
     env: process.env,
     stdio: options.stdio ?? ["ignore", "pipe", "pipe"],
   });
+  persistentProcesses.add(child);
+  child.on("close", () => {
+    persistentProcesses.delete(child);
+  });
+  child.on("error", () => {
+    persistentProcesses.delete(child);
+  });
+  return child;
+}
+
+export function stopPersistentProcess(child: ChildProcess): void {
+  persistentProcesses.delete(child);
+  safeKill(child, "SIGINT");
 }

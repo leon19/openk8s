@@ -1,13 +1,12 @@
 import {
   GLYPHS,
-  KEY_HINT,
   OVERLAY_SURFACE,
   PANEL_BORDER_ACTIVE,
   ROW_SELECTED,
-  TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SUBTLE,
 } from "../../theme";
+import { KeyHintRow } from "./shared";
 
 export interface SelectOverlayProps {
   title: string;
@@ -17,6 +16,7 @@ export interface SelectOverlayProps {
 }
 
 export function SelectOverlay({ title, items, selectedIndex, onChange }: SelectOverlayProps) {
+  const clampedIndex = items.length > 0 ? Math.min(selectedIndex, items.length - 1) : 0;
   return (
     <box
       style={{
@@ -48,21 +48,12 @@ export function SelectOverlay({ title, items, selectedIndex, onChange }: SelectO
           selectedDescriptionColor={TEXT_PRIMARY}
           showDescription
           showScrollIndicator
-          selectedIndex={selectedIndex}
+          selectedIndex={clampedIndex}
           options={items}
-          onChange={(index) => onChange(index)}
+          onChange={onChange}
         />
       </box>
-      <box style={{ flexDirection: "row", columnGap: 2, marginTop: 1, justifyContent: "flex-end" }}>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.enter}</span>
-          {" select"}
-        </text>
-        <text fg={TEXT_SUBTLE} attributes={TEXT_MUTED}>
-          <span fg={KEY_HINT}>{GLYPHS.esc}</span>
-          {" close"}
-        </text>
-      </box>
+      <KeyHintRow hints={[[GLYPHS.enter, "select"], [GLYPHS.esc, "close"]]} />
     </box>
   );
 }

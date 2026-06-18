@@ -1,37 +1,40 @@
-import { asArray, asBoolean, asNumber, asRecord, asString } from "../resource-parser";
+import { asArray, asBoolean, asNumber, asRecord, asString, recordsOf } from "../resource-parser";
 import type { ResourceDetailSection } from "../types";
 import type { KubernetesResource } from "../resource-parser";
+
+function asStringOrDash(value: unknown): string {
+  return asString(value) ?? "-";
+}
 
 export function buildHpaSections(resource: KubernetesResource): ResourceDetailSection[] {
   const spec = resource.spec ?? {};
   const status = resource.status ?? {};
 
-  const scaleTargetRef = (spec.scaleTargetRef ?? {}) as Record<string, unknown>;
+  const scaleTargetRef = asRecord(spec.scaleTargetRef) ?? {};
   const lines = [
-    `scaleTargetRef: ${String(scaleTargetRef.kind ?? "-")}/${String(scaleTargetRef.name ?? "-")}`,
-    `minReplicas: ${String(spec.minReplicas ?? "-")}`,
-    `maxReplicas: ${String(spec.maxReplicas ?? "-")}`,
-    `currentReplicas: ${String(status.currentReplicas ?? "-")}`,
-    `desiredReplicas: ${String(status.desiredReplicas ?? "-")}`,
+    `scaleTargetRef: ${asStringOrDash(scaleTargetRef.kind)}/${asStringOrDash(scaleTargetRef.name)}`,
+    `minReplicas: ${asNumber(spec.minReplicas) ?? "-"}`,
+    `maxReplicas: ${asNumber(spec.maxReplicas) ?? "-"}`,
+    `currentReplicas: ${asNumber(status.currentReplicas) ?? "-"}`,
+    `desiredReplicas: ${asNumber(status.desiredReplicas) ?? "-"}`,
   ];
 
-  const conditions = asArray(status.conditions)
-    .map((c) => asRecord(c))
-    .filter((c): c is Record<string, unknown> => c !== undefined)
-    .map((c) => `${asString(c.type) ?? "Condition"}: ${asString(c.status) ?? "-"} — ${asString(c.message) ?? ""}`);
+  const conditions = recordsOf(status.conditions).map((c) => {
+    const message = asString(c.message);
+    return `${asStringOrDash(c.type)}: ${asStringOrDash(c.status)}${message ? ` — ${message}` : ""}`;
+  });
 
-  const metrics = asArray(status.currentMetrics)
-    .map((m) => asRecord(m))
-    .filter((m): m is Record<string, unknown> => m !== undefined)
-    .map((m) => {
-      const type = asString(m.type) ?? "metric";
-      const resource = asRecord(m.resource);
-      if (resource) {
-        const current = asRecord(resource.current);
-        return `${type}/${String(resource.name ?? "-")}: ${String(current?.averageUtilization ?? current?.averageValue ?? "-")}`;
-      }
-      return type;
-    });
+  const metrics = recordsOf(status.currentMetrics).map((m) => {
+    const type = asString(m.type) ?? "metric";
+    const resource = asRecord(m.resource);
+    if (resource) {
+      const current = asRecord(resource.current);
+      const value = current?.averageUtilization ?? current?.averageValue;
+      const label = current?.averageUtilization !== undefined ? `${value}%` : asStringOrDash(value);
+      return `${type}/${asStringOrDash(resource.name)}: ${label}`;
+    }
+    return type;
+  });
 
   return [
     { title: "HPA", lines },
@@ -46,16 +49,16 @@ export function buildCronJobSections(resource: KubernetesResource): ResourceDeta
 
   const activeJobs = asArray(status.active).map((j) => {
     const ref = asRecord(j);
-    return ref ? `${String(ref.kind ?? "Job")}/${String(ref.name ?? "-")}` : "-";
+    return ref ? `${asStringOrDash(ref.kind) ?? "Job"}/${asStringOrDash(ref.name)}` : "-";
   });
 
   const lines = [
-    `schedule: ${asString(spec.schedule) ?? "-"}`,
-    `suspend: ${String(asBoolean(spec.suspend) ?? false)}`,
-    `lastScheduleTime: ${asString(status.lastScheduleTime as unknown) ?? "-"}`,
-    `concurrencyPolicy: ${asString(spec.concurrencyPolicy) ?? "-"}`,
-    `successfulJobsHistoryLimit: ${String(asNumber(spec.successfulJobsHistoryLimit) ?? "-")}`,
-    `failedJobsHistoryLimit: ${String(asNumber(spec.failedJobsHistoryLimit) ?? "-")}`,
+    `schedule: ${asStringOrDash(spec.schedule)}`,
+    `suspend: ${asBoolean(spec.suspend) ?? false}`,
+    `lastScheduleTime: ${asStringOrDash(status.lastScheduleTime)}`,
+    `concurrencyPolicy: ${asStringOrDash(spec.concurrencyPolicy) ?? "Allow"}`,
+    `successfulJobsHistoryLimit: ${asNumber(spec.successfulJobsHistoryLimit) ?? "-"}`,
+    `failedJobsHistoryLimit: ${asNumber(spec.failedJobsHistoryLimit) ?? "-"}`,
     ...(activeJobs.length > 0 ? [`active: ${activeJobs.join(", ")}`] : []),
   ];
 

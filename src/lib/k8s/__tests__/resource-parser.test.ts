@@ -21,6 +21,7 @@ import {
   formatEnvFromSource,
   formatProbe,
   formatVolumeSource,
+  recordsOf,
 } from "../resource-parser";
 
 // ── Type guards ──────────────────────────────────────────────────────────────
@@ -76,6 +77,18 @@ describe("asNumber", () => {
 
   test("returns zero for zero", () => {
     expect(asNumber(0)).toBe(0);
+  });
+
+  test("returns undefined for NaN", () => {
+    expect(asNumber(NaN)).toBeUndefined();
+  });
+
+  test("returns undefined for Infinity", () => {
+    expect(asNumber(Infinity)).toBeUndefined();
+  });
+
+  test("does not let NaN leak through nullish-coalesce fallbacks", () => {
+    expect(asNumber(NaN) ?? 0).toBe(0);
   });
 });
 
@@ -277,6 +290,31 @@ describe("extractContainerPorts", () => {
     expect(extractContainerPorts({})).toEqual([]);
     expect(extractContainerPorts(null)).toEqual([]);
   });
+
+  test("extracts ports from pod-template spec (used by overview-builder)", () => {
+    const template = {
+      spec: {
+        containers: [
+          { ports: [{ containerPort: 8080 }] },
+          { ports: [{ containerPort: 8080 }] },
+        ],
+      },
+    };
+    const ports = extractContainerPorts((template as Record<string, unknown>).spec);
+    expect(ports).toEqual([8080]);
+  });
+});
+
+describe("recordsOf", () => {
+  test("returns records from an array", () => {
+    expect(recordsOf([{ a: 1 }, "x", { b: 2 }])).toEqual([{ a: 1 }, { b: 2 }]);
+  });
+
+  test("returns empty for non-array", () => {
+    expect(recordsOf(undefined)).toEqual([]);
+    expect(recordsOf(null)).toEqual([]);
+    expect(recordsOf({})).toEqual([]);
+  });
 });
 
 describe("extractContainerNames", () => {
@@ -313,11 +351,11 @@ describe("formatContainerState", () => {
   });
 
   test("undefined state", () => {
-    expect(formatContainerState(undefined)).toBe("waiting");
+    expect(formatContainerState(undefined)).toBe("unknown");
   });
 
   test("null state", () => {
-    expect(formatContainerState(null)).toBe("waiting");
+    expect(formatContainerState(null)).toBe("unknown");
   });
 });
 

@@ -1,4 +1,5 @@
 import { abortRunningProcesses } from "../../../lib/kubectl/spawn-utils";
+import { isHelmRelease } from "../../../lib/kubectl/kubectl-helpers";
 import type { AppAction } from "../../app-actions";
 import type { AppState, ResourceRef, ResourceKind, ResourceDetail, NotificationTone } from "../../../lib/k8s/types";
 import { statusLine } from "../../utils";
@@ -35,14 +36,14 @@ export function handleGlobalHotkeys(
   if (state.overlay) return false;
 
   // C → cluster switcher
-  if (key.name === "c") {
+  if (key.name === "c" && !key.shift) {
     dispatch({ type: "setOverlay", overlay: "cluster-switcher" });
     setOverlayIndex(Math.max(0, state.contexts.findIndex((context) => context.name === state.activeContext)));
     return true;
   }
 
   // N → namespace switcher
-  if (key.name === "n") {
+  if (key.name === "n" && !key.shift) {
     dispatch({ type: "setOverlay", overlay: "namespace-switcher" });
     setOverlayIndex(Math.max(0, state.namespaces.findIndex((namespace) => namespace.name === state.activeNamespace)));
     return true;
@@ -62,7 +63,7 @@ export function handleGlobalHotkeys(
   }
 
   // Y → yaml tab
-  if (key.name === "y") {
+  if (key.name === "y" && !key.shift) {
     if (state.inspectorTab === "yaml" && activeDetail?.yaml) {
       copyToClipboard(activeDetail.yaml, "YAML");
     } else {
@@ -72,21 +73,21 @@ export function handleGlobalHotkeys(
   }
 
   // V → events tab
-  if (key.name === "v") {
+  if (key.name === "v" && !key.shift) {
     dispatch({ type: "setInspectorTab", tab: "events" });
     return true;
   }
 
   // I → describe tab
-  if (key.name === "i") {
+  if (key.name === "i" && !key.shift) {
     dispatch({ type: "setInspectorTab", tab: "describe" });
     return true;
   }
 
   // L → logs
-  if (key.name === "l") {
+  if (key.name === "l" && !key.shift) {
     if (activeResourceRef) {
-      if (activeResourceRef.kind.toLowerCase() === "helmreleases") {
+      if (isHelmRelease(activeResourceRef)) {
         dispatch({ type: "setStatusMessage", message: "Logs not supported for Helm releases" });
         return true;
       }
@@ -106,13 +107,13 @@ export function handleGlobalHotkeys(
   }
 
   // F → port-forward overlay
-  if (key.name === "f" && activeResourceRef && selectedKind && state.activeContext && ((activeDetail?.portForwards?.length ?? 0) > 0 || selectedResourcePortForwards.length > 0)) {
+  if (key.name === "f" && !key.shift && activeResourceRef && selectedKind && state.activeContext && ((activeDetail?.portForwards?.length ?? 0) > 0 || selectedResourcePortForwards.length > 0)) {
     openPortForwardOverlay();
     return true;
   }
 
   // D → delete confirm
-  if (key.name === "d" && selectedKind && state.activeContext && deleteTargets.length > 0) {
+  if (key.name === "d" && !key.shift && selectedKind && state.activeContext && deleteTargets.length > 0) {
     dispatch({ type: "setOverlay", overlay: "delete-confirm" });
     return true;
   }
