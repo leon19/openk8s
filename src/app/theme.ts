@@ -43,8 +43,6 @@ export const ACCENT = "#5b8edb";
 export const KEY_HINT = "#5b8edb";
 
 // ── YAML colorizer ────────────────────────────────────────────────────────────
-export const YAML_KEY = "#7aa2f7";
-export const YAML_VALUE = "#9ece6a";
 export const YAML_COMMENT = "#4e5f88";
 
 // ── Unicode glyphs ────────────────────────────────────────────────────────────

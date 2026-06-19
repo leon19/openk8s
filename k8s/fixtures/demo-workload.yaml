@@ -189,3 +189,271 @@ spec:
             sleep 30
             echo "[heartbeat] $(date -u +%H:%M:%S) still running"
           done
+---
+# ── Extended fixtures ──────────────────────────────────────────────────────────
+# StatefulSet — exercises scale, rollout restart, port-forward, volumeClaimTemplates
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: web-sts
+  namespace: openk8s-demo
+  labels:
+    app: web-sts
+spec:
+  serviceName: web-sts
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web-sts
+  template:
+    metadata:
+      labels:
+        app: web-sts
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+              name: http
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/nginx/html
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-sts
+  namespace: openk8s-demo
+spec:
+  selector:
+    app: web-sts
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+# DaemonSet — exercises rollout restart; one pod per node
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-exporter
+  namespace: openk8s-demo
+  labels:
+    app: node-exporter
+spec:
+  selector:
+    matchLabels:
+      app: node-exporter
+  template:
+    metadata:
+      labels:
+        app: node-exporter
+    spec:
+      containers:
+        - name: exporter
+          image: busybox:1.36
+          command: ["/bin/sh", "-c", "while true; do echo node-exporter ready; sleep 30; done"]
+---
+# CronJob — exercises cronjob detail builder
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hello-cron
+  namespace: openk8s-demo
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: hello
+              image: busybox:1.36
+              command: ["/bin/sh", "-c", "echo hello from cron; date"]
+---
+# HPA — targets the web Deployment; exercises HPA detail builder
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web-hpa
+  namespace: openk8s-demo
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: web
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+# Secret — exercises secret reveal + detail builder
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secret
+  namespace: openk8s-demo
+type: Opaque
+data:
+  API_KEY: c2VjcmV0LWFwaS1rZXktMTIzNDU2 # secret-api-key-123456
+  DB_PASSWORD: cGE1NXcwcmQh # pa55w0rd!
+  EMPTY_VALUE: ""
+stringData:
+  CONFIG_JSON: '{"theme":"dark","debug":false}'
+---
+# PVC — exercises PVC port-forward + overview
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-pvc
+  namespace: openk8s-demo
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 64Mi
+---
+# ServiceAccount — exercises SA detail builder
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: demo-sa
+  namespace: openk8s-demo
+---
+# Role + RoleBinding — exercises RBAC detail builder
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-reader
+  namespace: openk8s-demo
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: demo-sa-pod-reader
+  namespace: openk8s-demo
+subjects:
+  - kind: ServiceAccount
+    name: demo-sa
+    namespace: openk8s-demo
+roleRef:
+  kind: Role
+  name: pod-reader
+  apiGroup: rbac.authorization.k8s.io
+---
+# ClusterRole + ClusterRoleBinding — exercises cluster-scoped RBAC builder
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: openk8s-namespace-viewer
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: openk8s-namespace-viewer-binding
+subjects:
+  - kind: ServiceAccount
+    name: demo-sa
+    namespace: openk8s-demo
+roleRef:
+  kind: ClusterRole
+  name: openk8s-namespace-viewer
+  apiGroup: rbac.authorization.k8s.io
+---
+# NetworkPolicy — exercises overview
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-deny-all
+  namespace: openk8s-demo
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# PodDisruptionBudget — exercises overview
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web-pdb
+  namespace: openk8s-demo
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: web
+---
+# Pod with init containers + probes — exercises new init-container rendering + probe formatting
+apiVersion: v1
+kind: Pod
+metadata:
+  name: init-probe-demo
+  namespace: openk8s-demo
+  labels:
+    app: init-probe-demo
+spec:
+  initContainers:
+    - name: init-config
+      image: busybox:1.36
+      command: ["/bin/sh", "-c", "echo initializing; sleep 2; echo init complete"]
+    - name: init-check
+      image: busybox:1.36
+      command: ["/bin/sh", "-c", "echo running preflight check; sleep 1; echo preflight ok"]
+  containers:
+    - name: nginx
+      image: nginx:1.27-alpine
+      ports:
+        - containerPort: 80
+      readinessProbe:
+        httpGet:
+          path: /
+          port: 80
+        initialDelaySeconds: 3
+        periodSeconds: 5
+      livenessProbe:
+        httpGet:
+          path: /
+          port: 80
+        initialDelaySeconds: 10
+        periodSeconds: 10
+      startupProbe:
+        httpGet:
+          path: /
+          port: 80
+        failureThreshold: 30
+        periodSeconds: 5

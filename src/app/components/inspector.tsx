@@ -9,7 +9,7 @@ import {
   TEXT_PRIMARY,
   TEXT_SUBTLE,
 } from "../theme";
-import { tokenizeYamlLine, tokenizeDescribeLine } from "./inspector-tokens";
+import { yamlSyntaxStyle } from "../syntax-theme";
 import { EventList, DetailSectionsInternal } from "./detail-sections";
 import type { EventItem, InspectorTab, PaneId, ResourceDetail } from "../../lib/k8s/types";
 
@@ -101,41 +101,33 @@ export function InspectorBody({
     return (
       <box style={{ flexGrow: 1, flexDirection: "column" }}>
         <box style={{ height: 1 }} />
-        <scrollbox
+        <box
           focused={active}
-          scrollX
-          horizontalScrollbarOptions={{ showArrows: false }}
           onMouseDown={() => {
             onActivate();
             if (detail?.yaml) onCopyText(detail.yaml, "YAML");
           }}
           flexGrow={1}
         >
-          <box style={{ flexDirection: "column", paddingRight: 1 }}>
-            {detail ? (
-              detail.yaml.split("\n").map((line, index) => {
-                const tokens = tokenizeYamlLine(line);
-                return (
-                  <box key={`${index}:${line}`} style={{ flexDirection: "row" }}>
-                    {tokens.map((token, tokenIndex) => (
-                      <text key={tokenIndex} fg={token.fg} wrapMode="none">
-                        {token.text}
-                      </text>
-                    ))}
-                  </box>
-                );
-              })
-            ) : detailStatus === "loading" ? (
-              <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-                Loading YAML...
-              </text>
-            ) : (
-              <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-                No YAML available
-              </text>
-            )}
-          </box>
-        </scrollbox>
+          {detail ? (
+            <code
+              content={detail.yaml}
+              filetype="yaml"
+              syntaxStyle={yamlSyntaxStyle}
+              drawUnstyledText
+              wrapMode="none"
+              style={{ width: "100%", height: "100%" }}
+            />
+          ) : detailStatus === "loading" ? (
+            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+              Loading YAML...
+            </text>
+          ) : (
+            <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
+              No YAML available
+            </text>
+          )}
+        </box>
       </box>
     );
   }
@@ -153,18 +145,11 @@ export function InspectorBody({
         >
           <box style={{ flexDirection: "column", paddingRight: 1 }}>
             {detail?.describe ? (
-              detail.describe.split("\n").map((line, index) => {
-                const tokens = tokenizeDescribeLine(line);
-                return (
-                  <box key={`${index}:${line}`} style={{ flexDirection: "row" }}>
-                    {tokens.map((token, tokenIndex) => (
-                      <text key={tokenIndex} fg={token.fg} wrapMode="none">
-                        {token.text}
-                      </text>
-                    ))}
-                  </box>
-                );
-              })
+              detail.describe.split("\n").map((line, index) => (
+                <text key={`${index}:${line}`} fg={TEXT_SUBTLE} wrapMode="none">
+                  {line || " "}
+                </text>
+              ))
             ) : detailStatus === "loading" ? (
               <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
                 Loading describe output...

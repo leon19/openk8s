@@ -36,4 +36,4 @@ Always run **both** `bun test` and `bun run typecheck` before considering work d
 
 ## Testing
 
-Tests are plain `bun:test` files under `__tests__/`. When fixing a bug, add a regression test in the relevant test file. Existing coverage: `app-state`, `utils`, `inspector-tokens`, `k8s-format`, `resource-detail-builder`, `resource-parser`, `kubectl-helpers`, `metrics-utils`, `spawn-utils`.
+Tests are plain `bun:test` files under `__tests__/`. When fixing a bug, add a regression test in the relevant test file. Existing coverage: `app-state`, `utils`, `k8s-format`, `resource-detail-builder`, `resource-parser`, `kubectl-helpers`, `metrics-utils`, `spawn-utils`.
