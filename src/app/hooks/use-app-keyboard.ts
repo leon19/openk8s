@@ -123,6 +123,18 @@ export function useAppKeyboard(
         }
       }
 
+      if (state.overlay === "port-forward-list") {
+        if (key.name === "x" && !key.shift) {
+          const forward = state.activePortForwards[overlayIndex];
+          if (forward) stopPortForward(forward.id);
+          return;
+        }
+        if (key.name === "c" && !key.shift) {
+          for (const f of state.activePortForwards) stopPortForward(f.id);
+          return;
+        }
+      }
+
       return;
     }
 

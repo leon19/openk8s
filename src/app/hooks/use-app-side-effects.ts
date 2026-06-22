@@ -32,4 +32,11 @@ export function useAppSideEffects(
   useEffect(() => {
     dispatch({ type: "setLogsContainer", container: undefined });
   }, [activeResourceRef?.kind, activeResourceRef?.name, activeResourceRef?.namespace]);
+
+  // Close port-forward-list overlay when no forwards remain
+  useEffect(() => {
+    if (state.overlay === "port-forward-list" && state.activePortForwards.length === 0) {
+      dispatch({ type: "setOverlay", overlay: undefined });
+    }
+  }, [state.overlay, state.activePortForwards.length]);
 }

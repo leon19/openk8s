@@ -138,5 +138,12 @@ export function handleGlobalHotkeys(
     return true;
   }
 
+  // Shift+F → port forward list
+  if (key.shift && key.name === "f") {
+    dispatch({ type: "setOverlay", overlay: "port-forward-list" });
+    setOverlayIndex(0);
+    return true;
+  }
+
   return false;
 }

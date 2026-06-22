@@ -87,7 +87,7 @@ export function PortForwardOverlay({
         {`  ${target}`}
       </text>
 
-      <scrollbox style={{ flexDirection: "column", marginTop: 1, flexGrow: 1 }}>
+      <box style={{ flexDirection: "column", marginTop: 1 }}>
         {entries.map((entry, index) => {
           const selected = index === selectedIndex;
           const fwd = entry.activeForward;
@@ -120,7 +120,7 @@ export function PortForwardOverlay({
             </text>
           );
         })}
-      </scrollbox>
+      </box>
 
       {selectedEntry && !selectedIsActive && (
         <TextInput

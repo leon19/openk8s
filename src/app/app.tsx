@@ -51,11 +51,11 @@ import {
   type LogsDialogActions,
   NotificationHistoryOverlay,
   PortForwardOverlay,
+  PortForwardListOverlay,
   ScaleDialog,
   SelectOverlay,
   buildPortForwardEntries,
 } from "./components/overlays";
-import { PortForwardsTray } from "./components/port-forwards-tray";
 import { NotificationTray } from "./components/notification-tray";
 import { KubectlService } from "../lib/kubectl/kubectl-service";
 import type { ClusterContext, NamespaceItem, OverlayId, PaneId, ResourceDetailLine } from "../lib/k8s/types";
@@ -81,6 +81,7 @@ const OVERLAY_TITLES: Record<OverlayId, string> = {
   "namespace-switcher": "Namespace Switcher",
   "delete-confirm": "Confirm Delete",
   "port-forward": "Port Forward",
+  "port-forward-list": "Port Forwards",
   logs: "Logs",
   scale: "Scale",
   "container-picker": "Select Container",
@@ -206,7 +207,7 @@ export function App() {
 
   const selectedKindLabel = state.selectedKind;
 
-  const footerHints = useFooterHints(filterMode, state.activePane, activeResourceRef, activeDetail, selectedResourcePortForwards, deleteTargets, kubectl);
+  const footerHints = useFooterHints(filterMode, state.activePane, activeResourceRef, activeDetail, selectedResourcePortForwards, state.activePortForwards.length, deleteTargets, kubectl);
   const { footerHintsRow1, footerHintsRow2 } = useFooterHintRows(footerHints, dims.width);
 
   // ── Hooks ─────────────────────────────────────────────────────────────────
@@ -499,8 +500,6 @@ export function App() {
         )}
       </box>
 
-      <PortForwardsTray forwards={state.activePortForwards} onStop={stopPortForward} />
-
       <NotificationTray
         notifications={state.notifications}
         onDismiss={dismissNotification}
@@ -548,6 +547,12 @@ export function App() {
             releaseName={activeResourceRef.name}
             revisionValue={state.helmRollbackRevision}
             onChange={(value) => dispatch({ type: "setHelmRollbackRevision", value })}
+          />
+        ) : state.overlay === "port-forward-list" ? (
+          <PortForwardListOverlay
+            forwards={state.activePortForwards}
+            selectedIndex={overlayIndex}
+            onChange={setOverlayIndex}
           />
         ) : state.overlay === "notification-history" ? (
           <NotificationHistoryOverlay

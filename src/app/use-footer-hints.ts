@@ -12,6 +12,7 @@ export function useFooterHints(
   activeResourceRef: ResourceRef | undefined,
   activeDetail: ResourceDetail | undefined,
   selectedResourcePortForwards: ActivePortForward[],
+  activePortForwardsCount: number,
   deleteTargets: ReadonlyArray<ResourceListItem>,
   kubectl: KubectlService,
 ): [string, string][] {
@@ -51,6 +52,7 @@ export function useFooterHints(
       ["/", "filter"],
       ["R", "refresh"],
       ["⇧N", "history"],
+      ...(activePortForwardsCount > 0 ? [["⇧F", "forwards"] as [string, string]] : []),
     ];
 
     if (!hasResource) return hints;
@@ -74,6 +76,7 @@ export function useFooterHints(
     activeResourceRef,
     activeDetail,
     selectedResourcePortForwards,
+    activePortForwardsCount,
     deleteTargets,
     kubectl,
   ]);

@@ -33,9 +33,11 @@ export function handleOverlayNavigation(
       ? state.contexts
       : state.overlay === "namespace-switcher"
         ? state.namespaces
-        : state.overlay === "container-picker"
-          ? []
-          : [];
+        : state.overlay === "port-forward-list"
+          ? state.activePortForwards
+          : state.overlay === "container-picker"
+            ? []
+            : [];
 
   if (isUp(key)) {
     setOverlayIndex((current) => Math.max(0, current - 1));
