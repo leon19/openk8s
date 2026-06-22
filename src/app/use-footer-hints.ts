@@ -53,6 +53,7 @@ export function useFooterHints(
       ["R", "refresh"],
       ["⇧N", "history"],
       ...(activePortForwardsCount > 0 ? [["⇧F", "forwards"] as [string, string]] : []),
+      ["?", "help"],
     ];
 
     if (!hasResource) return hints;

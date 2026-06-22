@@ -18,7 +18,7 @@ export function handleCtrlC(
 }
 
 export function handleGlobalHotkeys(
-  key: { name: string; shift?: boolean },
+  key: { name: string; shift?: boolean; sequence?: string },
   state: AppState,
   dispatch: React.Dispatch<AppAction>,
   activeResourceRef: ResourceRef | undefined,
@@ -142,6 +142,12 @@ export function handleGlobalHotkeys(
   if (key.shift && key.name === "f") {
     dispatch({ type: "setOverlay", overlay: "port-forward-list" });
     setOverlayIndex(0);
+    return true;
+  }
+
+  // ? → help
+  if (key.sequence === "?" || (key.name === "slash" && key.shift)) {
+    dispatch({ type: "setOverlay", overlay: "help" });
     return true;
   }
 

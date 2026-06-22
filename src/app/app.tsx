@@ -50,6 +50,7 @@ import {
   LogsDialog,
   type LogsDialogActions,
   NotificationHistoryOverlay,
+  HelpOverlay,
   PortForwardOverlay,
   PortForwardListOverlay,
   ScaleDialog,
@@ -87,6 +88,7 @@ const OVERLAY_TITLES: Record<OverlayId, string> = {
   "container-picker": "Select Container",
   "helm-rollback": "Helm Rollback",
   "notification-history": "Notification History",
+  help: "Keyboard Shortcuts",
 };
 
 export function App() {
@@ -559,6 +561,8 @@ export function App() {
             history={state.notificationHistory}
             onClear={() => dispatch({ type: "clearNotificationHistory" })}
           />
+        ) : state.overlay === "help" ? (
+          <HelpOverlay />
         ) : (
           <SelectOverlay
             title={OVERLAY_TITLES[state.overlay]}

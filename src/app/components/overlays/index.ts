@@ -12,3 +12,4 @@ export { LogsDialog, type LogsDialogActions, type LogsDialogProps } from "./logs
 export { ScaleDialog, type ScaleDialogProps } from "./scale-dialog";
 export { HelmRollbackOverlay, type HelmRollbackOverlayProps } from "./helm-rollback-overlay";
 export { NotificationHistoryOverlay, type NotificationHistoryOverlayProps } from "./notification-history-overlay";
+export { HelpOverlay } from "./help-overlay";
