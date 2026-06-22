@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { reducer, initialState, DEFAULT_NAMESPACE } from "../app-state";
+import { NOTIFICATION_HISTORY_LIMIT } from "../constants";
 import type { AppAction } from "../app-actions";
 import type { AppState, ResourceListItem, ActivePortForward, Notification } from "../../lib/k8s/types";
 
@@ -253,21 +254,62 @@ describe("reducer", () => {
 
   // ── Notifications ────────────────────────────────────────────────────────
 
+  function makeNotification(overrides: Partial<Notification> = {}): Notification {
+    return {
+      id: "n-1",
+      tone: "info",
+      message: "Hello",
+      persistent: false,
+      createdAt: Date.now(),
+      actions: [],
+      ...overrides,
+    };
+  }
+
   describe("pushNotification", () => {
     test("adds a notification", () => {
-      const notification: Notification = { id: "n-1", tone: "info", message: "Hello" };
+      const notification = makeNotification();
       const state = reduce({ type: "pushNotification", notification });
       expect(state.notifications).toHaveLength(1);
     });
   });
 
   describe("dismissNotification", () => {
-    test("removes a notification", () => {
-      const n1: Notification = { id: "n-1", tone: "info", message: "Hello" };
-      const n2: Notification = { id: "n-2", tone: "success", message: "Done" };
-      const state = reduce({ type: "dismissNotification", id: "n-1" }, { notifications: [n1, n2] });
+    test("removes a notification and adds to history", () => {
+      const n1 = makeNotification({ id: "n-1" });
+      const n2 = makeNotification({ id: "n-2", tone: "success", message: "Done" });
+      const state = reduce({ type: "dismissNotification", id: "n-1" }, { notifications: [n1, n2], notificationHistory: [] });
       expect(state.notifications).toHaveLength(1);
       expect(state.notifications[0]?.id).toBe("n-2");
+      expect(state.notificationHistory).toHaveLength(1);
+      expect(state.notificationHistory[0]?.id).toBe("n-1");
+    });
+
+    test("does not add to history if notification not found", () => {
+      const state = reduce({ type: "dismissNotification", id: "missing" }, { notifications: [], notificationHistory: [] });
+      expect(state.notificationHistory).toHaveLength(0);
+    });
+  });
+
+  describe("clearNotificationHistory", () => {
+    test("clears all history", () => {
+      const n1 = makeNotification({ id: "n-1" });
+      const state = reduce({ type: "clearNotificationHistory" }, { notificationHistory: [n1] });
+      expect(state.notificationHistory).toHaveLength(0);
+    });
+  });
+
+  describe("notification history cap", () => {
+    test("caps history at NOTIFICATION_HISTORY_LIMIT", () => {
+      const notifications = Array.from({ length: NOTIFICATION_HISTORY_LIMIT + 5 }, (_, i) =>
+        makeNotification({ id: `n-${i}` }),
+      );
+      let state: { notifications: Notification[]; notificationHistory: Notification[] } = { notifications: [], notificationHistory: [] };
+      for (const n of notifications) {
+        state = reduce({ type: "pushNotification", notification: n }, state);
+        state = reduce({ type: "dismissNotification", id: n.id }, state);
+      }
+      expect(state.notificationHistory.length).toBeLessThanOrEqual(NOTIFICATION_HISTORY_LIMIT);
     });
   });
 

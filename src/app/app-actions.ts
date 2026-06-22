@@ -198,6 +198,10 @@ export interface DismissNotificationAction {
   id: string;
 }
 
+export interface ClearNotificationHistoryAction {
+  type: "clearNotificationHistory";
+}
+
 export interface SetRevealedSecretValueAction {
   type: "setRevealedSecretValue";
   id: string;
@@ -256,6 +260,7 @@ export type AppAction =
   | SetLogsOptionsAction
   | PushNotificationAction
   | DismissNotificationAction
+  | ClearNotificationHistoryAction
   | SetRevealedSecretValueAction
   | SetPodMetricsAction
   | SetNodeMetricsAction

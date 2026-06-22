@@ -7,6 +7,7 @@ import type { AppState } from "../../lib/k8s/types";
 import type { ActivePortForward, NotificationTone, ResourceDetail, ResourceKind, ResourceListItem, ResourceRef } from "../../lib/k8s/types";
 import type { LogsDialogActions } from "../components/overlays";
 import type { StartPortForwardLifecycleOptions } from "../utils";
+import type { ToastOptions } from "./use-notifications";
 import { KubectlService } from "../../lib/kubectl/kubectl-service";
 
 import { handleCtrlC } from "./keyboard/global-handlers";
@@ -54,8 +55,8 @@ export function useAppKeyboard(
   stopPortForward: (id: string) => void,
   startPortForward: (options: StartPortForwardLifecycleOptions) => void,
   openPortForwardOverlay: () => void,
-  toast: (tone: NotificationTone, message: string) => void,
-  toastError: (error: unknown) => void,
+  toast: (tone: NotificationTone, message: string, options?: ToastOptions) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
   copyToClipboard: (text: string, label?: string) => void,
   handleToggleReveal: (id: string) => void,
   logsScrollRef: React.MutableRefObject<ScrollBoxRenderable | null>,
@@ -113,6 +114,13 @@ export function useAppKeyboard(
 
       if (state.overlay === "container-picker") {
         if (handleContainerPicker(key, state, dispatch, overlayIndex, activeDetail?.containers)) return;
+      }
+
+      if (state.overlay === "notification-history") {
+        if (key.name === "c" && !key.shift) {
+          dispatch({ type: "clearNotificationHistory" });
+          return;
+        }
       }
 
       return;

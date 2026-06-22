@@ -1,59 +1,40 @@
-import { GLYPHS, OVERLAY_SURFACE, TEXT_SUBTLE, toneStyles } from "../theme";
+import { MAX_VISIBLE_NOTIFICATIONS, NOTIFICATION_WIDTH_PCT } from "../constants";
 import type { Notification } from "../../lib/k8s/types";
+import { NotificationCard } from "./notification-card";
 
 export interface NotificationTrayProps {
   notifications: Notification[];
   onDismiss: (id: string) => void;
+  onAction: (notificationId: string, actionId: string) => void;
 }
 
-export function NotificationTray({ notifications, onDismiss }: NotificationTrayProps) {
+export function NotificationTray({ notifications, onDismiss, onAction }: NotificationTrayProps) {
   if (notifications.length === 0) {
-    return undefined;
+    return null;
   }
 
-  // Show at most 3, most recent last (rendered top-to-bottom)
-  const visible = notifications.slice(-3);
+  // Show at most MAX_VISIBLE_NOTIFICATIONS, most recent last (rendered bottom-to-top)
+  const visible = notifications.slice(-MAX_VISIBLE_NOTIFICATIONS);
 
   return (
     <box
       style={{
         position: "absolute",
-        left: "55%",
-        top: 3,
-        width: "44%",
+        bottom: 5,
+        right: 1,
+        width: NOTIFICATION_WIDTH_PCT,
         flexDirection: "column",
-        rowGap: 1,
+        rowGap: 0,
       }}
     >
-      {visible.map((notification) => {
-        const palette = toneStyles(notification.tone);
-
-        return (
-          <box
-            key={notification.id}
-            style={{
-              border: true,
-              borderColor: palette.border,
-              borderStyle: "rounded",
-              backgroundColor: OVERLAY_SURFACE,
-              paddingLeft: 1,
-              paddingRight: 1,
-              paddingTop: 0,
-              paddingBottom: 0,
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <text fg={palette.fg} wrapMode="word" style={{ flexShrink: 1, flexGrow: 1 }}>
-              {notification.message}
-            </text>
-            <text fg={TEXT_SUBTLE} onMouseDown={() => onDismiss(notification.id)}>
-              {`  ${GLYPHS.stop}`}
-            </text>
-          </box>
-        );
-      })}
+      {visible.map((notification) => (
+        <NotificationCard
+          key={notification.id}
+          notification={notification}
+          onDismiss={onDismiss}
+          onAction={onAction}
+        />
+      ))}
     </box>
   );
 }

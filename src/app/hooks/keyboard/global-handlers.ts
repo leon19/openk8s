@@ -3,6 +3,7 @@ import { isHelmRelease } from "../../../lib/kubectl/kubectl-helpers";
 import type { AppAction } from "../../app-actions";
 import type { AppState, ResourceRef, ResourceKind, ResourceDetail, NotificationTone } from "../../../lib/k8s/types";
 import { statusLine } from "../../utils";
+import type { ToastOptions } from "../use-notifications";
 
 export function handleCtrlC(
   key: { name: string; ctrl?: boolean },
@@ -28,7 +29,7 @@ export function handleGlobalHotkeys(
   visibleSelectedResourceName: string | undefined,
   setOverlayIndex: React.Dispatch<React.SetStateAction<number>>,
   openPortForwardOverlay: () => void,
-  toast: (tone: NotificationTone, message: string) => void,
+  toast: (tone: NotificationTone, message: string, options?: ToastOptions) => void,
   copyToClipboard: (text: string, label?: string) => void,
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
   setScaleReplicasInput: React.Dispatch<React.SetStateAction<string>>,
@@ -128,6 +129,12 @@ export function handleGlobalHotkeys(
   if (key.shift && key.name === "s" && activeResourceRef && selectedKind && state.activeContext) {
     setScaleReplicasInput(activeDetail?.replicas !== undefined ? String(activeDetail.replicas) : "");
     dispatch({ type: "setOverlay", overlay: "scale" });
+    return true;
+  }
+
+  // Shift+N → notification history
+  if (key.shift && key.name === "n") {
+    dispatch({ type: "setOverlay", overlay: "notification-history" });
     return true;
   }
 

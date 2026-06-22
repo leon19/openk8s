@@ -2,6 +2,7 @@ import type { AppAction } from "../../app-actions";
 import type { AppState, ResourceRef, ResourceKind, ResourceDetail, NotificationTone } from "../../../lib/k8s/types";
 import { isHelmRelease } from "../../../lib/kubectl/kubectl-helpers";
 import { KubectlService } from "../../../lib/kubectl/kubectl-service";
+import type { ToastOptions } from "../use-notifications";
 
 export function handleHelmRollbackKeys(
   key: { name: string },
@@ -9,8 +10,8 @@ export function handleHelmRollbackKeys(
   dispatch: React.Dispatch<AppAction>,
   activeResourceRef: ResourceRef | undefined,
   kubectl: KubectlService,
-  toast: (tone: NotificationTone, message: string) => void,
-  toastError: (error: unknown) => void,
+  toast: (tone: NotificationTone, message: string, options?: ToastOptions) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
 ): boolean {
   if (state.overlay !== "helm-rollback") return false;
@@ -35,7 +36,9 @@ export function handleHelmRollbackKeys(
         toast("success", `${name} rolled back${revision !== undefined ? ` to r${revision}` : ""}`);
         setManualRefreshNonce((current) => current + 1);
       })
-      .catch(toastError);
+      .catch((error: unknown) => {
+        toastError(error, { actions: [{ label: "retry", onAction: () => { void kubectl.helmRollback({ context, namespace, name, revision }).then(() => setManualRefreshNonce((c) => c + 1)).catch(toastError); } }] });
+      });
 
     return true;
   }
@@ -57,8 +60,8 @@ export function handleHelmUpgradeKeys(
   selectedKind: ResourceKind | undefined,
   activeDetail: ResourceDetail | undefined,
   kubectl: KubectlService,
-  toast: (tone: NotificationTone, message: string) => void,
-  toastError: (error: unknown) => void,
+  toast: (tone: NotificationTone, message: string, options?: ToastOptions) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
 ): boolean {
   if (state.overlay) return false;
@@ -97,7 +100,7 @@ export function handleHelmUpgradeKeys(
     });
     upgradeChild.on("error", (err) => {
       renderer.resume();
-      toastError(err);
+      toastError(err, { actions: [{ label: "retry", onAction: () => { kubectl.helmUpgrade({ context, namespace, name: target.name, chart: chartName }); } }] });
     });
     return true;
   }

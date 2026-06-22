@@ -7,11 +7,12 @@ import type { StartPortForwardLifecycleOptions } from "../utils";
 import { portForwardId, statusLine } from "../utils";
 import { KubectlService } from "../../lib/kubectl/kubectl-service";
 import { safeKill } from "../../lib/kubectl/spawn-utils";
+import type { ToastOptions } from "./use-notifications";
 
 export function usePortForward(
   dispatch: React.Dispatch<AppAction>,
   kubectl: KubectlService,
-  toastError: (error: unknown) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
 ) {
   const portForwardProcessesRef = useRef(new Map<string, ChildProcess>());
 

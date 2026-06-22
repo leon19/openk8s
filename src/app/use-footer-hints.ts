@@ -50,6 +50,7 @@ export function useFooterHints(
       ["↑↓", "navigate"],
       ["/", "filter"],
       ["R", "refresh"],
+      ["⇧N", "history"],
     ];
 
     if (!hasResource) return hints;

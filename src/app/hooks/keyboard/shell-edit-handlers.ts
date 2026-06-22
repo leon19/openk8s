@@ -6,6 +6,7 @@ import type { AppState, ResourceRef, ResourceKind, ResourceDetail, NotificationT
 import { isHelmRelease } from "../../../lib/kubectl/kubectl-helpers";
 import { statusLine } from "../../utils";
 import { KubectlService } from "../../../lib/kubectl/kubectl-service";
+import type { ToastOptions } from "../use-notifications";
 
 export function handleShellKeys(
   key: { name: string; shift?: boolean },
@@ -15,7 +16,7 @@ export function handleShellKeys(
   activeResourceRef: ResourceRef | undefined,
   selectedKind: ResourceKind | undefined,
   kubectl: KubectlService,
-  toastError: (error: unknown) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
 ): boolean {
   if (state.overlay) return false;
@@ -74,8 +75,8 @@ export function handleEditKeys(
   selectedKind: ResourceKind | undefined,
   activeDetail: ResourceDetail | undefined,
   kubectl: KubectlService,
-  toast: (tone: NotificationTone, message: string) => void,
-  toastError: (error: unknown) => void,
+  toast: (tone: NotificationTone, message: string, options?: ToastOptions) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
 ): boolean {
   if (state.overlay) return false;
@@ -189,7 +190,7 @@ export function handleScaleKeys(
   selectedKind: ResourceKind | undefined,
   scaleReplicasInput: string,
   kubectl: KubectlService,
-  toastError: (error: unknown) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
 ): boolean {
   if (state.overlay !== "scale") return false;
@@ -222,7 +223,7 @@ export function handleScaleKeys(
           setManualRefreshNonce((current) => current + 1);
         })
         .catch((error: unknown) => {
-          toastError(error);
+          toastError(error, { actions: [{ label: "retry", onAction: () => { void kubectl.scaleResource({ context, namespace, resourceRef: target, namespaced, replicas }).then(() => setManualRefreshNonce((c) => c + 1)).catch(toastError); } }] });
           dispatch({
             type: "setStatusMessage",
             message: `Scale failed for ${statusLine({ ref: target })}`,
@@ -242,7 +243,7 @@ export function handleRolloutRestartKeys(
   activeResourceRef: ResourceRef | undefined,
   selectedKind: ResourceKind | undefined,
   kubectl: KubectlService,
-  toastError: (error: unknown) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
 ): boolean {
   if (state.overlay) return false;
@@ -264,7 +265,7 @@ export function handleRolloutRestartKeys(
           setManualRefreshNonce((current) => current + 1);
         })
         .catch((error: unknown) => {
-          toastError(error);
+          toastError(error, { actions: [{ label: "retry", onAction: () => { void kubectl.rolloutRestart({ context, namespace, resourceRef: target, namespaced }).then(() => setManualRefreshNonce((c) => c + 1)).catch(toastError); } }] });
           dispatch({
             type: "setStatusMessage",
             message: `Rollout restart failed for ${statusLine({ ref: target })}`,

@@ -1,5 +1,6 @@
 import type { AppAction } from "./app-actions";
-import type { AppState, PaneId } from "../lib/k8s/types";
+import type { AppState, Notification, PaneId } from "../lib/k8s/types";
+import { NOTIFICATION_HISTORY_LIMIT } from "./constants";
 
 export { type AppAction } from "./app-actions";
 
@@ -39,6 +40,7 @@ export const initialState: AppState = {
   revealedSecretValues: {},
   activePortForwards: [],
   notifications: [],
+  notificationHistory: [],
   podMetrics: {},
   nodeMetrics: {},
   helmRollbackRevision: "",
@@ -189,11 +191,18 @@ export function reducer(state: AppState, action: AppAction): AppState {
         ...state,
         notifications: [...state.notifications, action.notification],
       };
-    case "dismissNotification":
+    case "dismissNotification": {
+      const dismissed = state.notifications.find((n) => n.id === action.id);
+      if (!dismissed) return state;
+      const history = [dismissed, ...state.notificationHistory].slice(0, NOTIFICATION_HISTORY_LIMIT);
       return {
         ...state,
         notifications: state.notifications.filter((n) => n.id !== action.id),
+        notificationHistory: history,
       };
+    }
+    case "clearNotificationHistory":
+      return { ...state, notificationHistory: [] };
     case "setRevealedSecretValue":
       return {
         ...state,

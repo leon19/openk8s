@@ -3,6 +3,7 @@ import type { AppState, ResourceListItem, ResourceKind, ResourceRef } from "../.
 import { deleteStatusMessage, statusLine } from "../../utils";
 import { KubectlService } from "../../../lib/kubectl/kubectl-service";
 import { isDown, isUp } from "./keys";
+import type { ToastOptions } from "../use-notifications";
 
 export function handleGenericEscape(
   key: { name: string },
@@ -80,7 +81,7 @@ export function handleDeleteConfirm(
   selectedKind: ResourceKind | undefined,
   deleteTargets: ResourceListItem[],
   kubectl: KubectlService,
-  toastError: (error: unknown) => void,
+  toastError: (error: unknown, options?: ToastOptions) => void,
   setManualRefreshNonce: React.Dispatch<React.SetStateAction<number>>,
 ): boolean {
   if (state.overlay !== "delete-confirm") return false;

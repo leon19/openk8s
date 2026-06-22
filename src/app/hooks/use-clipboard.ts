@@ -3,11 +3,11 @@ import { useCallback } from "react";
 
 import type { AppAction } from "../app-actions";
 import type { NotificationTone } from "../../lib/k8s/types";
-import { loadError } from "../utils";
+import type { ToastOptions } from "./use-notifications";
 
 export function useClipboard(
   dispatch: React.Dispatch<AppAction>,
-  toast: (tone: NotificationTone, message: string) => void,
+  toast: (tone: NotificationTone, message: string, options?: ToastOptions) => void,
 ) {
   const copyToClipboard = useCallback((text: string, label?: string): void => {
     let cmd: string;
@@ -48,9 +48,5 @@ export function useClipboard(
     }
   }, [toast, dispatch]);
 
-  const toastError = useCallback((error: unknown): void => {
-    toast("danger", loadError(error).message);
-  }, [toast]);
-
-  return { copyToClipboard, toastError };
+  return { copyToClipboard };
 }

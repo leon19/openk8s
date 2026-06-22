@@ -11,20 +11,15 @@ export function useAppSideEffects(
   state: AppState,
   dispatch: React.Dispatch<AppAction>,
   portForwardProcessesRef: React.MutableRefObject<Map<string, ChildProcess>>,
-  notificationTimersRef: React.MutableRefObject<Map<string, ReturnType<typeof setTimeout>>>,
   activeResourceRef: ResourceRef | undefined,
 ) {
-  // Kill all port-forward processes and cancel notification timers on unmount
+  // Kill all port-forward processes on unmount
   useEffect(() => {
     return () => {
       for (const child of portForwardProcessesRef.current.values()) {
         safeKill(child, "SIGINT");
       }
       portForwardProcessesRef.current.clear();
-      for (const timer of notificationTimersRef.current.values()) {
-        clearTimeout(timer);
-      }
-      notificationTimersRef.current.clear();
     };
   }, []);
 

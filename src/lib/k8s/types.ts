@@ -1,6 +1,6 @@
 export type PaneId = "clusters" | "resources" | "inspector";
 
-export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs" | "scale" | "container-picker" | "helm-rollback";
+export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "logs" | "scale" | "container-picker" | "helm-rollback" | "notification-history";
 
 export type InspectorTab = "summary" | "yaml" | "events" | "describe";
 
@@ -105,10 +105,18 @@ export interface AppError {
 
 export type NotificationTone = "info" | "success" | "warning" | "danger";
 
+export interface NotificationAction {
+  id: string;
+  label: string;
+}
+
 export interface Notification {
   id: string;
   tone: NotificationTone;
   message: string;
+  persistent: boolean;
+  createdAt: number;
+  actions: NotificationAction[];
 }
 
 export interface PodMetricEntry {
@@ -158,6 +166,7 @@ export interface AppState {
   revealedSecretValues: Record<string, string>;
   activePortForwards: ActivePortForward[];
   notifications: Notification[];
+  notificationHistory: Notification[];
   podMetrics: Record<string, { cpu: string; memory: string }>;
   nodeMetrics: Record<string, { cpu: string; memory: string; cpuPct: number; memPct: number }>;
   helmRollbackRevision: string;

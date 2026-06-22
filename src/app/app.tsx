@@ -11,7 +11,6 @@ import {
   POLL_CLUSTER_MS,
   POLL_METRICS_MS,
   POLL_RESOURCE_MS,
-  TOAST_DURATION_MS,
 } from "./constants";
 import {
   FILTER_BACKGROUND,
@@ -50,6 +49,7 @@ import {
   HelmRollbackOverlay,
   LogsDialog,
   type LogsDialogActions,
+  NotificationHistoryOverlay,
   PortForwardOverlay,
   ScaleDialog,
   SelectOverlay,
@@ -59,8 +59,8 @@ import { PortForwardsTray } from "./components/port-forwards-tray";
 import { NotificationTray } from "./components/notification-tray";
 import { KubectlService } from "../lib/kubectl/kubectl-service";
 import type { ClusterContext, NamespaceItem, OverlayId, PaneId, ResourceDetailLine } from "../lib/k8s/types";
-import type { NotificationTone } from "../lib/k8s/types";
 
+import { useNotifications } from "./hooks/use-notifications";
 import { useClipboard } from "./hooks/use-clipboard";
 import { usePortForward } from "./hooks/use-port-forward";
 import { useLogStream } from "./hooks/use-log-stream";
@@ -85,6 +85,7 @@ const OVERLAY_TITLES: Record<OverlayId, string> = {
   scale: "Scale",
   "container-picker": "Select Container",
   "helm-rollback": "Helm Rollback",
+  "notification-history": "Notification History",
 };
 
 export function App() {
@@ -109,7 +110,8 @@ export function App() {
 
   const logsScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const logsActionsRef = useRef<LogsDialogActions | null>(null);
-  const notificationTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  const { toast, toastError, dismiss: dismissNotification, executeAction: executeNotificationAction } = useNotifications(dispatch);
 
   const clusterPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: POLL_CLUSTER_MS });
   const viewPollTick = usePollingTick({ enabled: Boolean(state.activeContext), intervalMs: POLL_RESOURCE_MS });
@@ -209,17 +211,7 @@ export function App() {
 
   // ── Hooks ─────────────────────────────────────────────────────────────────
 
-  const toast = useCallback((tone: NotificationTone, message: string): void => {
-    const id = `notif-${crypto.randomUUID()}`;
-    dispatch({ type: "pushNotification", notification: { id, tone, message } });
-    const timer = setTimeout(() => {
-      notificationTimersRef.current.delete(id);
-      dispatch({ type: "dismissNotification", id });
-    }, TOAST_DURATION_MS);
-    notificationTimersRef.current.set(id, timer);
-  }, []);
-
-  const { copyToClipboard, toastError } = useClipboard(dispatch, toast);
+  const { copyToClipboard } = useClipboard(dispatch, toast);
 
   const { portForwardProcessesRef, stopPortForward, startPortForward, openPortForwardOverlay: rawOpenPortForwardOverlay } = usePortForward(dispatch, kubectl, toastError);
 
@@ -239,7 +231,7 @@ export function App() {
     setFilterMode,
   );
 
-  useAppSideEffects(state, dispatch, portForwardProcessesRef, notificationTimersRef, activeResourceRef);
+  useAppSideEffects(state, dispatch, portForwardProcessesRef, activeResourceRef);
 
   // If the terminal is too narrow to show the inspector, don't let focus rest on it.
   useEffect(() => {
@@ -511,14 +503,8 @@ export function App() {
 
       <NotificationTray
         notifications={state.notifications}
-        onDismiss={(id) => {
-          const timer = notificationTimersRef.current.get(id);
-          if (timer) {
-            clearTimeout(timer);
-            notificationTimersRef.current.delete(id);
-          }
-          dispatch({ type: "dismissNotification", id });
-        }}
+        onDismiss={dismissNotification}
+        onAction={executeNotificationAction}
       />
 
       {/* Overlays */}
@@ -562,6 +548,11 @@ export function App() {
             releaseName={activeResourceRef.name}
             revisionValue={state.helmRollbackRevision}
             onChange={(value) => dispatch({ type: "setHelmRollbackRevision", value })}
+          />
+        ) : state.overlay === "notification-history" ? (
+          <NotificationHistoryOverlay
+            history={state.notificationHistory}
+            onClear={() => dispatch({ type: "clearNotificationHistory" })}
           />
         ) : (
           <SelectOverlay
