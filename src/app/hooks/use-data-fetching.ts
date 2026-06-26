@@ -289,7 +289,7 @@ export function useDataFetching(
   useEffect(() => {
     const context = state.activeContext;
 
-    if (!context || !activeResourceRef || !selectedKind || state.inspectorTab !== "events") {
+    if (!context || !activeResourceRef || !selectedKind) {
       return;
     }
 
@@ -333,7 +333,7 @@ export function useDataFetching(
     return () => {
       cancelled = true;
     };
-  }, [activeResourceRef, selectedKind, state.activeContext, state.activeNamespace, state.inspectorTab, viewPollTick, manualRefreshNonce]);
+  }, [activeResourceRef, selectedKind, state.activeContext, state.activeNamespace, viewPollTick, manualRefreshNonce]);
 
   // Poll pod metrics when viewing pods (silent degradation on error)
   useEffect(() => {

@@ -174,7 +174,7 @@ describe("reducer", () => {
 
   describe("setSelectedResourceDetail", () => {
     test("sets detail", () => {
-      const detail: any = { ref: { kind: "Pod", name: "test" }, summaryLines: [], summarySections: [], yaml: "" };
+      const detail: any = { ref: { kind: "Pod", name: "test" }, summarySections: [], yaml: "" };
       const state = reduce({ type: "setSelectedResourceDetail", detail });
       expect(state.selectedResourceDetail).toBe(detail);
     });

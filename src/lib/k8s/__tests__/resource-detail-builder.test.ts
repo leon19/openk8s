@@ -12,13 +12,11 @@ describe("buildResourceDetail", () => {
       resourceKind: defaultKind,
       resource: { apiVersion: "v1", kind: "Pod", metadata },
       yaml: "apiVersion: v1\nkind: Pod",
-      describe: "Name: test-pod",
     });
 
     expect(detail.ref.kind).toBe("Pod");
     expect(detail.ref.name).toBe("test-pod");
     expect(detail.yaml).toContain("apiVersion: v1");
-    expect(detail.describe).toContain("Name: test-pod");
     expect(detail.summarySections[0]?.title).toBe("Overview");
   });
 
@@ -58,8 +56,8 @@ describe("buildResourceDetail", () => {
     });
 
     expect(detail.summarySections.some((s) => s.title === "HPA")).toBe(true);
-    expect(detail.summaryLines.some((l) => l.includes("minReplicas: 1"))).toBe(true);
-    expect(detail.summaryLines.some((l) => l.includes("maxReplicas: 10"))).toBe(true);
+    expect(detail.summarySections.some((s) => s.lines.some((l) => typeof l === "string" && l.includes("minReplicas: 1")))).toBe(true);
+    expect(detail.summarySections.some((s) => s.lines.some((l) => typeof l === "string" && l.includes("maxReplicas: 10")))).toBe(true);
   });
 
   test("builds CronJob sections", () => {
@@ -76,7 +74,7 @@ describe("buildResourceDetail", () => {
     });
 
     expect(detail.summarySections.some((s) => s.title === "CronJob")).toBe(true);
-    expect(detail.summaryLines.some((l) => l.includes("schedule"))).toBe(true);
+    expect(detail.summarySections.some((s) => s.lines.some((l) => typeof l === "string" && l.includes("schedule")))).toBe(true);
   });
 
   test("builds Node sections", () => {
@@ -116,7 +114,7 @@ describe("buildResourceDetail", () => {
     });
 
     expect(detail.summarySections.some((s) => s.title === "Event")).toBe(true);
-    expect(detail.summaryLines.some((l) => l.includes("BackOff"))).toBe(true);
+    expect(detail.summarySections.some((s) => s.lines.some((l) => typeof l === "string" && l.includes("BackOff")))).toBe(true);
   });
 
   test("builds Role sections", () => {

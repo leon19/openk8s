@@ -16,8 +16,6 @@ import type { EventItem, InspectorTab, PaneId, ResourceDetail } from "../../lib/
 export const INSPECTOR_TABS: Array<{ id: InspectorTab; label: string; hotkey: string }> = [
   { id: "summary", label: "Summary", hotkey: "s" },
   { id: "yaml", label: "YAML", hotkey: "y" },
-  { id: "events", label: "Events", hotkey: "v" },
-  { id: "describe", label: "Describe", hotkey: "i" },
 ];
 
 export interface InspectorTabsProps {
@@ -132,54 +130,28 @@ export function InspectorBody({
     );
   }
 
-  if (activeTab === "describe") {
-    return (
-      <box style={{ flexGrow: 1, flexDirection: "column" }}>
-        <box style={{ height: 1 }} />
-        <scrollbox
-          focused={active}
-          scrollX
-          horizontalScrollbarOptions={{ showArrows: false }}
-          onMouseDown={onActivate}
-          flexGrow={1}
-        >
-          <box style={{ flexDirection: "column", paddingRight: 1 }}>
-            {detail?.describe ? (
-              detail.describe.split("\n").map((line, index) => (
-                <text key={`${index}:${line}`} fg={TEXT_SUBTLE} wrapMode="none">
-                  {line || " "}
-                </text>
-              ))
-            ) : detailStatus === "loading" ? (
-              <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-                Loading describe output...
-              </text>
-            ) : (
-              <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
-                No describe output available
-              </text>
-            )}
-          </box>
-        </scrollbox>
-      </box>
-    );
-  }
-
   return (
     <box style={{ flexGrow: 1, flexDirection: "column" }}>
       <box style={{ height: 1 }} />
       <scrollbox focused={active} onMouseDown={onActivate} flexGrow={1}>
         <box style={{ flexDirection: "column", width: "100%", paddingRight: 1 }}>
-          {activeTab === "events" ? (
-            <EventList events={events} status={eventsStatus} />
-          ) : detail ? (
-            <DetailSectionsInternal
-              sections={detail.summarySections}
-              revealedIds={revealedDetailLineIds}
-              revealedSecretValues={revealedSecretValues}
-              onToggleReveal={onToggleReveal}
-              onCopyText={onCopyText}
-            />
+          {detail ? (
+            <>
+              <DetailSectionsInternal
+                sections={detail.summarySections}
+                revealedIds={revealedDetailLineIds}
+                revealedSecretValues={revealedSecretValues}
+                onToggleReveal={onToggleReveal}
+                onCopyText={onCopyText}
+              />
+              <box style={{ flexDirection: "column", marginTop: 1, marginBottom: 1 }}>
+                <text fg={KEY_HINT}>
+                  {"─ "}
+                  <span fg={TEXT_PRIMARY} attributes={TextAttributes.BOLD}>Recent Events</span>
+                </text>
+                <EventList events={events} status={eventsStatus} />
+              </box>
+            </>
           ) : detailStatus === "loading" ? (
             <text fg={TEXT_SUBTLE} attributes={TextAttributes.DIM}>
               Loading resource detail...

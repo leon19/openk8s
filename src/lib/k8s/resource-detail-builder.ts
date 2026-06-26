@@ -8,9 +8,9 @@ import { buildOverviewSection, buildPortForward } from "./detail-builders/overvi
 import { buildPodSections } from "./detail-builders/pod-builder";
 import { buildHpaSections, buildCronJobSections } from "./detail-builders/hpa-cronjob-builder";
 import { buildNodeSections } from "./detail-builders/node-builder";
-import { buildEventSections } from "./detail-builders/event-builder";
+import { buildEventObjectSections } from "./detail-builders/event-builder";
 import { buildRoleSections, buildRoleBindingSections, buildServiceAccountSections } from "./detail-builders/rbac-builder";
-import { flattenSections, extractContainerNames } from "./resource-parser";
+import { extractContainerNames } from "./resource-parser";
 
 export function buildResourceDetail(options: BuildResourceDetailOptions): ResourceDetail {
   const kindName = options.resource.kind ?? options.resourceKind?.name ?? "unknown";
@@ -28,7 +28,7 @@ export function buildResourceDetail(options: BuildResourceDetailOptions): Resour
   } else if (normalizedKind === "node") {
     additionalSections = buildNodeSections(options.resource);
   } else if (normalizedKind === "event" || normalizedKind === "events") {
-    additionalSections = buildEventSections(options.resource);
+    additionalSections = buildEventObjectSections(options.resource);
   } else if (normalizedKind === "role" || normalizedKind === "clusterrole") {
     additionalSections = buildRoleSections(options.resource);
   } else if (normalizedKind === "rolebinding" || normalizedKind === "clusterrolebinding") {
@@ -47,10 +47,8 @@ export function buildResourceDetail(options: BuildResourceDetailOptions): Resour
       name: options.resource.metadata?.name ?? "unknown",
       namespace: options.resource.metadata?.namespace,
     },
-    summaryLines: flattenSections(summarySections),
     summarySections,
     yaml: options.yaml,
-    describe: options.describe,
     replicas: overview.replicas,
     portForwards: portForward.length > 0 ? portForward : undefined,
     containers: containers && containers.length > 0 ? containers : undefined,
@@ -61,5 +59,4 @@ export interface BuildResourceDetailOptions {
   resourceKind?: ResourceKind | undefined;
   resource: KubernetesResource;
   yaml: string;
-  describe?: string | undefined;
 }

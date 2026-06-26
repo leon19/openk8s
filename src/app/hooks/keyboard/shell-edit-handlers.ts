@@ -90,7 +90,7 @@ export function handleEditKeys(
 
     if (isHelm) {
       const chartName = activeDetail?.helmChart ?? "";
-      const values = activeDetail?.yaml ?? "";
+      const values = activeDetail?.helmValues ?? "";
       const tmpPath = `/tmp/openk8s-${target.name}-${Date.now()}.yaml`;
       const cleanupTmp = (): void => { try { unlinkSync(tmpPath); } catch { /* ignore */ } };
 

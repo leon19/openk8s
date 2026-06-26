@@ -2,7 +2,7 @@ export type PaneId = "clusters" | "resources" | "inspector";
 
 export type OverlayId = "cluster-switcher" | "namespace-switcher" | "delete-confirm" | "port-forward" | "port-forward-list" | "logs" | "scale" | "container-picker" | "helm-rollback" | "notification-history" | "help";
 
-export type InspectorTab = "summary" | "yaml" | "events" | "describe";
+export type InspectorTab = "summary" | "yaml";
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
@@ -68,14 +68,13 @@ export interface ResourceDetailSection {
 
 export interface ResourceDetail {
   ref: ResourceRef;
-  summaryLines: string[];
   summarySections: ResourceDetailSection[];
   yaml: string;
-  describe?: string | undefined;
   replicas?: number | undefined;
   portForwards?: ResourcePortForward[] | undefined;
   containers?: string[] | undefined;
   helmChart?: string | undefined;
+  helmValues?: string | undefined;
 }
 
 export interface EventItem {

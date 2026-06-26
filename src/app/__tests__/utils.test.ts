@@ -298,7 +298,7 @@ describe("defaultNamespace", () => {
 describe("selectedRef", () => {
   const detail: ResourceDetail = {
     ref: { kind: "Pod", name: "web", namespace: "default" },
-    summaryLines: [], summarySections: [], yaml: "",
+    summarySections: [], yaml: "",
   };
 
   test("returns detail ref when it matches resource", () => {

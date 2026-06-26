@@ -1,5 +1,6 @@
 import { type ChildProcess } from "node:child_process";
 
+import { dump as dumpYaml } from "js-yaml";
 import { formatAge } from "../k8s/k8s-format";
 import { buildResourceDetail, type KubernetesResource } from "../k8s/resource-detail-builder";
 import type {
@@ -219,31 +220,17 @@ export class KubectlService {
     }
 
     const jsonArgs = ["--context", options.context, "get", options.resourceKind.name, options.name];
-    const yamlArgs = ["--context", options.context, "get", options.resourceKind.name, options.name];
-    const describeArgs = ["--context", options.context, "describe", options.resourceKind.name, options.name];
 
     if (options.resourceKind.namespaced) {
       jsonArgs.push("-n", options.namespace);
-      yamlArgs.push("-n", options.namespace);
-      describeArgs.push("-n", options.namespace);
     }
 
     jsonArgs.push("-o", "json");
-    yamlArgs.push("-o", "yaml");
 
-    const [resource, yaml, describeResult] = await Promise.allSettled([
-      runJson<KubernetesResource>({ command: "kubectl", args: jsonArgs, timeoutMs: KUBECTL_TIMEOUT_MS }),
-      runText({ command: "kubectl", args: yamlArgs, timeoutMs: KUBECTL_TIMEOUT_MS }),
-      runText({ command: "kubectl", args: describeArgs, timeoutMs: KUBECTL_TIMEOUT_MS }),
-    ]);
+    const resource = await runJson<KubernetesResource>({ command: "kubectl", args: jsonArgs, timeoutMs: KUBECTL_TIMEOUT_MS });
+    const yamlText = dumpYaml(resource, { lineWidth: -1, noRefs: true });
 
-    if (resource.status !== "fulfilled") {
-      throw resource.reason;
-    }
-    const yamlText = yaml.status === "fulfilled" ? yaml.value : "";
-    const describe = describeResult.status === "fulfilled" ? describeResult.value : "";
-
-    return buildResourceDetail({ resourceKind: options.resourceKind, resource: resource.value, yaml: yamlText, describe });
+    return buildResourceDetail({ resourceKind: options.resourceKind, resource, yaml: yamlText });
   }
 
   async listResourceEvents(options: ListResourceEventsOptions): Promise<EventItem[]> {
@@ -566,13 +553,15 @@ export class KubectlService {
   private async getHelmReleaseDetail(options: GetResourceDetailOptions): Promise<ResourceDetail> {
     const baseArgs = buildHelmBaseArgs(options);
 
-    const [statusResult, valuesResult] = await Promise.all([
+    const [statusResult, valuesResult, manifestResult] = await Promise.all([
       runCommand({ command: "helm", args: ["status", options.name, ...baseArgs, "-o", "json"], timeoutMs: KUBECTL_TIMEOUT_MS }),
       runCommand({ command: "helm", args: ["get", "values", options.name, ...baseArgs], timeoutMs: KUBECTL_TIMEOUT_MS }),
+      runCommand({ command: "helm", args: ["get", "manifest", options.name, ...baseArgs], timeoutMs: KUBECTL_TIMEOUT_MS }),
     ]);
 
     const status = JSON.parse(statusResult.stdout) as HelmStatusResponse;
-    const yaml = valuesResult.stdout;
+    const helmValues = valuesResult.stdout;
+    const yaml = manifestResult.stdout;
 
     const overviewLines: string[] = [
       `name: ${status.name}`,
@@ -598,23 +587,18 @@ export class KubectlService {
       ...(notesLines.length > 0 ? [{ title: "Notes", lines: notesLines }] : []),
     ];
 
-    const summaryLines = summarySections.flatMap((section) => [
-      section.title,
-      ...section.lines.map((line) => `  ${line}`),
-    ]);
-
     return {
       ref: {
         kind: "helmreleases",
         name: status.name,
         namespace: status.namespace,
       },
-      summaryLines,
       summarySections,
       yaml,
       replicas: undefined,
       portForwards: undefined,
       helmChart: status.chart.metadata.name,
+      helmValues,
     };
   }
 

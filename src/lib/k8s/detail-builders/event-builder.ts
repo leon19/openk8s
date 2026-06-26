@@ -7,7 +7,7 @@ function asStringOrDash(value: unknown): string {
   return asString(value) ?? "-";
 }
 
-export function buildEventSections(resource: KubernetesResource): ResourceDetailSection[] {
+export function buildEventObjectSections(resource: KubernetesResource): ResourceDetailSection[] {
   const raw = asRecord(resource) ?? {};
   const involvedObject = asRecord(raw.involvedObject) ?? {};
   const source = asRecord(raw.source) ?? {};

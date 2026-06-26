@@ -73,18 +73,6 @@ export function handleGlobalHotkeys(
     return true;
   }
 
-  // V → events tab
-  if (key.name === "v" && !key.shift) {
-    dispatch({ type: "setInspectorTab", tab: "events" });
-    return true;
-  }
-
-  // I → describe tab
-  if (key.name === "i" && !key.shift) {
-    dispatch({ type: "setInspectorTab", tab: "describe" });
-    return true;
-  }
-
   // L → logs
   if (key.name === "l" && !key.shift) {
     if (activeResourceRef) {

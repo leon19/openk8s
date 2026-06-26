@@ -23,10 +23,8 @@ const LEFT_SECTIONS: HelpSection[] = [
   {
     title: "Inspector Tabs",
     rows: [
-      ["S", "summary tab"],
+      ["S", "summary tab (incl. recent events)"],
       ["Y", "yaml tab (press again to copy)"],
-      ["V", "events tab"],
-      ["I", "describe tab"],
     ],
   },
   {
